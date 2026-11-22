@@ -122,6 +122,13 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
   bool get _useGrades => _gradesOn && _gc.hasRows && !_fxc.active; // S35.T35.3b: price = weighted average of the grade lines
   double get _priceVal => _fxc.active ? (_fxc.priceStored ?? 0) : (_useGrades ? _gc.weightedPrice : _pctPrice);
 
+  // v89: قسمت‌های فرم بر اساس دسترسی کارکن (پنهان ⇒ اصلاً نمایش داده نمی‌شود؛ مالک ⇒ همه)
+  bool _shown(String f) => StaffPerms.I.fieldShown(f);
+  bool get _priceShown => PurchasePctCtl.canPrice && StaffPerms.I.fieldShown('purchase.price');
+  bool get _priceEditable => _priceShown && StaffPerms.I.fieldEditable('purchase.price');
+  /// خرید تازه یا خریدی که هنوز فی نخورده (بیرون از موجودی)
+  bool get _wasHeld => !_isEdit || ((widget.existing?['stock_hold'] as num?) ?? 0).toInt() == 1;
+
   /// v84: فی خرید = میانگین هر کیلوی قیمت‌گذاری درصدها (مثل قطعی‌سازی اتاق انس) اگر «قیمت جدا»/«خرید گرمی» دارد؛ وگرنه قیمت پایه.
   double get _pctPrice {
     final double base = (MoneyField.stored(_price) ?? 0).toDouble();
@@ -563,8 +570,15 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
       }
     }
     if (_priceVal <= 0) {
-      snack(context, 'فی خرید را وارد کنید');
-      return;
+      // v89: بی‌فی ⇒ ثبت می‌شود ولی تا ثبت فی (حسابدار) وارد موجودی و حساب‌ها نمی‌شود. خریدِ واردشده به موجودی بی‌فی نمی‌شود.
+      if (!_wasHeld && _priceEditable) {
+        snack(context, 'فی خرید را وارد کنید');
+        return;
+      }
+      if (_wasHeld && _priceEditable) {
+        final bool okNoPrice = await confirm(context, 'فی خرید وارد نشده است. خرید ثبت می‌شود ولی تا ثبت فی وارد موجودی و حساب‌ها نمی‌شود. ادامه می‌دهید؟');
+        if (!okNoPrice || !mounted) return;
+      }
     }
 
     // اگر تعداد گونی وارد نشده باشد، قبل از ثبت تأیید می‌گیریم
@@ -632,7 +646,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
       Navigator.pop(context);
       return;
     }
-    if (!_isEdit) {
+    if (!_isEdit && _priceVal > 0) {
       // S35.T35.9d: gold dry-run preview of the voucher (display-only; never blocks when offline)
       final bool go = await confirmVoucherPreview(context, docType: 'purchase', doc: <String, dynamic>{...data, 'date': DateTime.now().toIso8601String()});
       if (!go || !mounted) return;
@@ -742,9 +756,9 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
             ),
           ),
         if (_locked) SizedBox(height: g),
-        FormSection(title: 'مشخصات پسته', children: [
+        if (_shown('purchase.base') || _shown('purchase.quality') || _shown('purchase.pct')) FormSection(title: 'مشخصات پسته', children: [ // v89
           FormGrid(gap: 12, children: [
-            locked(Padding(
+            FieldGate(field: 'purchase.base', child: locked(Padding(
               padding: EdgeInsets.only(bottom: g),
               child: Row(children: [
                 Expanded(
@@ -773,8 +787,8 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
                   },
                 ),
               ]),
-            )),
-            locked(!_freeType
+            ))),
+            FieldGate(field: 'purchase.base', child: locked(!_freeType
                 ? Padding(
                     padding: EdgeInsets.only(bottom: g),
                     child: Row(children: [
@@ -794,14 +808,14 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
                       IconButton.filledTonal(onPressed: _addType, icon: const Icon(Icons.add), tooltip: 'افزودن نوع'),
                     ]),
                   )
-                : textField(_customTypeCtrl, 'نوع پسته', required: true, gap: g)),
-            locked(WarehousePicker(
-                value: _warehouseUid, useLast: !_isEdit, onChanged: (String? v) => _warehouseUid = v)),
-            locked(numField(_ounce, 'انس پسته (اختیاری)', gap: g)),
-            locked(numField(_gram, 'گرم (اختیاری)', gap: g, onChanged: () => setState(() {}))), // مثل پذیرش اتاق انس: برای همهٔ انواع
+                : textField(_customTypeCtrl, 'نوع پسته', required: true, gap: g))),
+            FieldGate(field: 'purchase.base', child: locked(WarehousePicker(
+                value: _warehouseUid, useLast: !_isEdit, onChanged: (String? v) => _warehouseUid = v))),
+            FieldGate(field: 'purchase.quality', child: locked(numField(_ounce, 'انس پسته (اختیاری)', gap: g))),
+            FieldGate(field: 'purchase.quality', child: locked(numField(_gram, 'گرم (اختیاری)', gap: g, onChanged: () => setState(() {})))), // برای همهٔ انواع
             FormSpan(child: locked(FieldGate(field: 'purchase.pct', lockedNote: false, child: PurchasePctSection(ctl: _pp, basePrice: MoneyField.stored(_price), netKg: _net, onChanged: () => setState(() {}),
-                      priceField: (!_fxc.active && !_useGrades && StaffPerms.I.fieldEditable('purchase.pct')) ? MoneyField(controller: _price, label: _pp.priceLabel(pricedRows: _pp.pricing) /* v85 */, required: true, onChanged: () => setState(() {})) : null)))),
-            if (preset != 'dombest' && preset != 'khandan') ...[
+                      priceField: (_priceShown && !_fxc.active && !_useGrades && StaffPerms.I.fieldEditable('purchase.pct')) ? FieldGate(field: 'purchase.price', child: MoneyField(controller: _price, label: _pp.priceLabel(pricedRows: _pp.pricing) /* v85 */, onChanged: () => setState(() {}))) : null)))),
+            if (preset != 'dombest' && preset != 'khandan' && _shown('purchase.quality')) ...[
               FormSpan(
                 child: locked(Row(children: [
                   Expanded(child: sectionTitle(context, 'مشخصات (حداکثر ۴ مورد دلخواه)')),
@@ -849,14 +863,14 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
                   )),
                 ),
             ],
-            OuncePicker(value: _ounceUid, onChanged: (String? v) => _ounceUid = v),
+            FieldGate(field: 'purchase.quality', child: OuncePicker(value: _ounceUid, onChanged: (String? v) => _ounceUid = v)),
           ]),
         ]),
-        FormSection(title: 'وزن و گونی', children: [
+        if (_shown('purchase.base') || (_weighOn && _shown('purchase.weigh'))) FormSection(title: 'وزن و گونی', children: [
           FormGrid(gap: 12, minColWidth: 230, children: [
-            locked(numField(_total, 'وزن کل (ناخالص) به کیلو', required: true, gap: g, onChanged: () => setState(() {}))),
-            locked(numField(_smallSack, 'تعداد گونی کوچک (۱۰۰ گرم)', hint: '0', gap: g, onChanged: () => setState(() {}))),
-            locked(numField(_largeSack, 'تعداد گونی بزرگ (۲۰۰ گرم)', hint: '0', gap: g, onChanged: () => setState(() {}))),
+            if (_shown('purchase.base')) FieldGate(field: 'purchase.base', child: locked(numField(_total, 'وزن کل (ناخالص) به کیلو', required: true, gap: g, onChanged: () => setState(() {})))),
+            if (_shown('purchase.base')) FieldGate(field: 'purchase.base', child: locked(numField(_smallSack, 'تعداد گونی کوچک (۱۰۰ گرم)', hint: '0', gap: g, onChanged: () => setState(() {})))),
+            if (_shown('purchase.base')) FieldGate(field: 'purchase.base', child: locked(numField(_largeSack, 'تعداد گونی بزرگ (۲۰۰ گرم)', hint: '0', gap: g, onChanged: () => setState(() {})))),
             if (_weighOn && StaffPerms.I.fieldShown('purchase.weigh')) FormSpan(child: FieldGate(field: 'purchase.weigh', child: FormGrid(gap: 12, children: [
               FormSpan(
                 child: Padding(
@@ -887,15 +901,15 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
             ]))),
           ]),
         ]),
-        FormSection(title: 'قیمت و پرداخت', children: [
-          if (_fx && !_isEdit)
+        if (_priceShown || _shown('purchase.costs') || _shown('purchase.base')) FormSection(title: _priceShown ? 'قیمت و پرداخت' : 'هزینه‌ها و خلاصه', children: [
+          if (_fx && !_isEdit && _priceShown)
             locked(FxDocFields(c: _fxc, priceLabel: 'فی خرید ارزی (هر کیلو)', onChanged: () => setState(() {}))),
           FormGrid(gap: 12, children: [
-            if (!_fxc.active && !_useGrades && (!PurchasePctCtl.canPrice || !StaffPerms.I.fieldEditable('purchase.pct'))) // v87: مالک/حسابدار ⇒ فیلد فی زیر «روش خرید» (درصدها قفل/پنهان ⇒ همین‌جا)
-              locked(MoneyField(controller: _price, label: _pp.priceLabel(pricedRows: _pp.pricing) /* v85 */, required: true, gap: g, onChanged: () => setState(() {}))),
+            if (_priceShown && !_fxc.active && !_useGrades && !StaffPerms.I.fieldEditable('purchase.pct')) // v87: فی زیر «روش خرید» (درصدها قفل/پنهان ⇒ همین‌جا) · v89: بی‌دسترسی قیمت ⇒ نمی‌آید؛ خالی ⇒ منتظر فی
+              FieldGate(field: 'purchase.price', child: locked(MoneyField(controller: _price, label: _pp.priceLabel(pricedRows: _pp.pricing) /* v85 */, gap: g, onChanged: () => setState(() {})))),
             FieldGate(field: 'purchase.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر — اختیاری', hint: 'اگر وارد شود از سود این پسته کم می‌شود', gap: g)),
             FieldGate(field: 'purchase.costs', child: MoneyField(controller: _transportCost, label: 'هزینه حمل‌ونقل / باسکول — اختیاری', hint: 'اگر وارد شود از سود این پسته کم می‌شود', gap: g)),
-            if (_finOn) ...[
+            if (_finOn && _priceShown) ...[
               MoneyField(controller: _finDisc, label: 'تخفیف — اختیاری', gap: g),
               MoneyField(controller: _finWb, label: 'هزینهٔ باسکول — اختیاری', gap: g),
               Padding(
@@ -911,14 +925,14 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
                 ),
               ),
             ],
-            if (!_fx) FormSpan(span: 2, child: locked(fxLockedField('خرید به ارز'))),
-            FormSpan(child: TaxChoiceField(status: _taxStatus, rate: _taxRate, onChanged: (String? v) => setState(() => _taxStatus = v))),
+            if (!_fx && _priceShown) FormSpan(span: 2, child: locked(fxLockedField('خرید به ارز'))),
+            if (_priceShown) FormSpan(child: FieldGate(field: 'purchase.price', child: TaxChoiceField(status: _taxStatus, rate: _taxRate, onChanged: (String? v) => setState(() => _taxStatus = v)))),
           ]),
-          if (_priceTableOn && !_fxc.active && !_useGrades)
+          if (_priceEditable && _priceTableOn && !_fxc.active && !_useGrades)
             locked(PriceSuggestionHint(
                 typeName: _suggestTypeName, ounceUid: _ounceUid, onAccept: (num v) => setState(() => MoneyField.setStored(_price, v)))), // S35.T35.4
-          if (_gradesOn && !_fxc.active) locked(GradeLinesEditor(c: _gc, netKg: _net, onChanged: () => setState(() {}))),
-          if (_finOn && widget.existing != null) FinBlockCard(docType: 'purchase', docId: (widget.existing!['id'] as num?)?.toInt()), // S35.T35.6f
+          if (_priceShown && _gradesOn && !_fxc.active) FieldGate(field: 'purchase.price', child: locked(GradeLinesEditor(c: _gc, netKg: _net, onChanged: () => setState(() {})))),
+          if (_finOn && _priceShown && widget.existing != null) FinBlockCard(docType: 'purchase', docId: (widget.existing!['id'] as num?)?.toInt()), // S35.T35.6f
           locked(Card(
             color: Theme.of(context).colorScheme.primaryContainer,
             child: Padding(
@@ -927,7 +941,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
                 infoRow(_weighOn ? 'تارا' : 'وزن گونی‌ها', '${faNum(_tare)} کیلو'),
                 if (_weighOn && _deductKg > 0) infoRow('کسر کیفیت', '${faNum(_deductKg)} کیلو'),
                 infoRow('وزن پسته (خالص)', '${faNum(_net)} کیلو'),
-                infoRow('ارزش کل', Fmt.money(_net * _priceVal)),
+                if (_priceShown) infoRow('ارزش کل', Fmt.money(_net * _priceVal)),
                 if (_fxc.active && _fxc.priceCcyNum != null) ...[
                   infoRow('فی خرید ارزی (هر کیلو)', faCcy(_fxc.ccy!, _fxc.priceCcyNum!, dec: _fxc.decimals)),
                   infoRow('ارزش کل ارزی', faCcy(_fxc.ccy!, _net * _fxc.priceCcyNum!, dec: _fxc.decimals)),
@@ -936,7 +950,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
             ),
           )),
         ]),
-        FormSection(title: 'توضیحات', children: [
+        if (_shown('purchase.seller') || _shown('purchase.note') || _shown('purchase.photo')) FormSection(title: 'توضیحات', children: [
           FormGrid(gap: 12, children: [
             FieldGate(field: 'purchase.seller', child: PartyField(controller: _seller, label: 'فروشنده (اختیاری)', gap: g)),
             FormSpan(span: 2, child: FieldGate(field: 'purchase.note', child: textField(_note, 'توضیحات (اختیاری)', lines: wide ? 1 : 2, gap: g))),

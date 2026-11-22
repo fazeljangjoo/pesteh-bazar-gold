@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'access_catalog.dart' show FieldGate; // v87: قسمت‌های قفل/پنهان فرم
+import 'perms.dart'; // v89
 import 'sale_lot_picker.dart' show SaleLotPicker; // v87
 import 'fin_block_view.dart'; // S35.T35.6f
 import 'package:flutter/services.dart';
@@ -255,6 +256,10 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
   }
   /// فی فروش (واحد ذخیره، تومان تا S29): در سند ارزی = فی ارزی × نرخ ÷ ۱۰
   bool get _useGrades => _gradesOn && _gc.hasRows && !_fxc.active; // S35.T35.3b: price = weighted average of the grade lines
+  // v89: فی فروش فقط برای کسی که قیمت فروش را می‌بیند و قسمت «فی فروش» برایش پنهان نیست
+  bool get _priceShown => StaffPerms.I.canPriceIn('sales') && StaffPerms.I.fieldShown('sale.price');
+  bool get _priceEditable => _priceShown && StaffPerms.I.fieldEditable('sale.price');
+
   double get _priceVal => _fxc.active ? (_fxc.priceStored ?? 0) : (_useGrades ? _gc.weightedPrice : (MoneyField.stored(_price) ?? 0).toDouble());
   double get _revenue => _net * _priceVal;
 
@@ -304,8 +309,9 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
       return;
     }
     final price = _priceVal;
-    if (price <= 0) {
-      snack(context, 'فی فروش را وارد کنید');
+    final bool keepPrice = _isEdit && !_priceEditable; // v89: ویرایش بدون دسترسی فی ⇒ سرور فی ذخیره‌شده را نگه می‌دارد
+    if (price <= 0 && !keepPrice) {
+      snack(context, _priceShown ? 'فی فروش را وارد کنید' : 'ثبت فروش تازه به فی نیاز دارد؛ کاربری که دسترسی قیمت فروش دارد باید آن را ثبت کند');
       return;
     }
     final net = _net;
@@ -418,7 +424,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
       context,
       () async {
         if (_isEdit) {
-          await AppDb.I.updateSale(widget.editSaleId!, saleData, items);
+          await AppDb.I.updateSale(widget.editSaleId!, saleData, items, keepPrice: keepPrice);
         } else {
           await AppDb.I.insertSale(saleData, items);
         }
@@ -515,13 +521,13 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     }
 
     // --- ۳) فی و هزینه‌ها
-    w.add(FormSection(title: lot != null ? '۳) فی فروش و هزینه‌ها' : 'هزینه‌ها و مالیات', children: [
-      if (lot != null && _fx) FxDocFields(c: _fxc, priceLabel: 'فی فروش ارزی (هر کیلو)', onChanged: _changed),
+    w.add(FormSection(title: (lot != null && _priceShown) ? '۳) فی فروش و هزینه‌ها' : 'هزینه‌ها', children: [
+      if (lot != null && _fx && _priceShown) FxDocFields(c: _fxc, priceLabel: 'فی فروش ارزی (هر کیلو)', onChanged: _changed),
       FormGrid(gap: 12, children: [
-        if (lot != null && !_fxc.active && !_useGrades)
+        if (lot != null && _priceShown && !_fxc.active && !_useGrades)
           KeyedSubtree(
               key: const ValueKey('price'),
-              child: MoneyField(controller: _price, label: 'فی فروش (به ازای هر کیلو)', required: true, gap: g, onChanged: _changed)),
+              child: FieldGate(field: 'sale.price', child: MoneyField(controller: _price, label: 'فی فروش (به ازای هر کیلو)', required: true, gap: g, onChanged: _changed))),
         KeyedSubtree(
             key: const ValueKey('laborCost'),
             child: FieldGate(field: 'sale.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر — اختیاری', hint: 'اگر وارد شود از سود این فروش کم می‌شود', gap: g))),
@@ -544,16 +550,17 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
             )),
           ),
         ],
-        if (lot != null && !_fx) FormSpan(span: 2, child: fxLockedField('فروش به ارز')),
-        FormSpan(
-            key: const ValueKey('taxChoice'),
-            child: TaxChoiceField(status: _taxStatus, rate: _taxRate, onChanged: (String? v) => setState(() => _taxStatus = v))),
+        if (lot != null && !_fx && _priceShown) FormSpan(span: 2, child: fxLockedField('فروش به ارز')),
+        if (_priceShown)
+          FormSpan(
+              key: const ValueKey('taxChoice'),
+              child: FieldGate(field: 'sale.price', child: TaxChoiceField(status: _taxStatus, rate: _taxRate, onChanged: (String? v) => setState(() => _taxStatus = v)))),
       ]),
-      if (lot != null && _priceTableOn && !_fxc.active && !_useGrades)
+      if (lot != null && _priceEditable && _priceTableOn && !_fxc.active && !_useGrades)
         PriceSuggestionHint(
             typeName: '${lot['type_name']}', ounceUid: lot['ounce_uid'] as String?, onAccept: (num v) { MoneyField.setStored(_price, v); _changed(); }), // S35.T35.4
-      if (lot != null && _hintOn) _profitHint(lot), // S35.T35.8
-      if (lot != null && _gradesOn && !_fxc.active) GradeLinesEditor(c: _gc, netKg: _net, onChanged: _changed), // S35.T35.3b
+      if (lot != null && _priceShown && _hintOn) _profitHint(lot), // S35.T35.8
+      if (lot != null && _priceShown && _gradesOn && !_fxc.active) FieldGate(field: 'sale.price', child: GradeLinesEditor(c: _gc, netKg: _net, onChanged: _changed)), // S35.T35.3b
       if (_finOn && widget.editSaleId != null) FinBlockCard(docType: 'sale', docId: widget.editSaleId),
     ]));
 
