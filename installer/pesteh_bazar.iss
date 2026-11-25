@@ -7,7 +7,7 @@
 AppId={{204092CC-1B33-42AD-936A-E78F297D7C23}
 AppName=پسته بازار
 AppVersion={#AppVersion}
-AppPublisher=پسته بازار
+AppPublisher=تیم نرم‌افزاری جنگجو-حسینی رهبر
 DefaultDirName={autopf}\PestehBazar
 DefaultGroupName=پسته بازار
 UninstallDisplayName=پسته بازار
