@@ -488,7 +488,16 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     }
     if (_lots.isEmpty) return msgPage(const Center(child: Text('انبار خالی است؛ ابتدا خرید ثبت کنید')));
     final bool wide = kWideForm(context);
-    return FormPage(
+    // v91: فرم فشرده‌تر (کادرهای کوتاه‌تر) تا فرم فروش بلند نشود
+    return Theme(
+      data: Theme.of(context).copyWith(
+        visualDensity: VisualDensity.compact,
+        inputDecorationTheme: Theme.of(context).inputDecorationTheme.copyWith(
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            ),
+      ),
+      child: FormPage(
       title: _viewOnly ? 'جزئیات فروش' : (_isEdit ? 'ویرایش فروش' : 'فروش جدید'),
       formKey: _form,
       actions: <Widget>[
@@ -509,7 +518,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
         ],
       ],
       children: _vo(_children(context)),
-    );
+    ));
   }
 
 
@@ -652,7 +661,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
         decoration: InputDecoration(
           labelText: label,
           hintText: '0',
-          helperText: 'حداکثر ${faNum(cap)} (گونی باقی‌مانده)',
+          helperText: 'حداکثر ${faNum(cap)}',
           border: const OutlineInputBorder(),
         ),
         onChanged: (_) => _changed(),
@@ -674,7 +683,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
       FormSpan(
         span: 2,
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: numField(_gross, 'وزن کل (ناخالص - با گونی) — طبق ترازو', required: true, gap: g, onChanged: _changed)),
+          Expanded(child: numField(_gross, 'وزن کل (ناخالص، با گونی)', required: true, gap: g, onChanged: _changed)),
           const SizedBox(width: 4),
           TextButton.icon(
             onPressed: _fillAll,
@@ -683,16 +692,12 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
           ),
         ]),
       ),
-      _sackField(_small, 'گونی کوچک برداشته‌شده (${faNum(_kSmallSackKg * 1000, dec: 0)} گرم)', _smallCap),
-      _sackField(_large, 'گونی بزرگ برداشته‌شده (${faNum(_kLargeSackKg * 1000, dec: 0)} گرم)', _largeCap),
+      _sackField(_small, 'گونی کوچک (${faNum(_kSmallSackKg * 1000, dec: 0)} گرم)', _smallCap),
+      _sackField(_large, 'گونی بزرگ (${faNum(_kLargeSackKg * 1000, dec: 0)} گرم)', _largeCap),
       FormSpan(
         child: Padding(
           padding: EdgeInsets.only(bottom: g),
-          child: const Text(
-            'تعداد گونی خالی‌شده اختیاری است و از گونیِ باقی‌ماندهٔ همین خرید کم می‌شود؛ '
-            'اگر وارد نکنید فقط وزن از انبار کم می‌شود.',
-            style: TextStyle(color: Colors.black54, fontSize: 12),
-          ),
+          child: const Text('گونی اختیاری است؛ خالی ⇒ فقط وزن از انبار کم می‌شود.', style: TextStyle(color: Colors.black54, fontSize: 11.5)), // v91
         ),
       ),
       if (_weighOn) ...[
@@ -733,21 +738,31 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     final scheme = Theme.of(context).colorScheme;
     final over = _net > _rem + 1e-6;
     final tooHeavy = _grossKg > 0 && _net <= 0;
+    // v91: خلاصهٔ فشرده (کنار هم به‌جای یک ردیف برای هر عدد)
+    Widget kv(String k, String v, {Color? color, bool strong = false}) => Text.rich(
+          TextSpan(children: <InlineSpan>[
+            TextSpan(text: '$k: ', style: const TextStyle(color: Colors.black54)),
+            TextSpan(text: v, style: TextStyle(fontWeight: strong ? FontWeight.bold : FontWeight.w600, color: color)),
+          ]),
+          style: const TextStyle(fontSize: 13),
+        );
     return Card(
       color: scheme.primaryContainer,
+      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(children: [
-          infoRow('موجودی این خرید (خالص)', '${faNum(_rem)} کیلو'),
-          infoRow('وزن کل (ناخالص - با گونی)', '${faNum(_grossKg)} کیلو'),
-          infoRow(_weighOn ? 'تارا' : 'وزن گونی‌ها', '${faNum(_tare)} کیلو'),
-          if (_weighOn && _deductKg > 0) infoRow('کسر کیفیت', '${faNum(_deductKg)} کیلو'),
-          infoRow('وزن پسته (خالص)', '${faNum(_net)} کیلو', valueColor: over ? scheme.error : null),
-          infoRow('مبلغ فروش تقریبی', Fmt.money(_revenue)),
-          if (_fxc.active && _fxc.priceCcyNum != null) ...[
-            infoRow('فی فروش ارزی (هر کیلو)', faCcy(_fxc.ccy!, _fxc.priceCcyNum!, dec: _fxc.decimals)),
-            infoRow('مبلغ فروش ارزی', faCcy(_fxc.ccy!, _net * _fxc.priceCcyNum!, dec: _fxc.decimals)),
-          ],
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 14, runSpacing: 4, children: <Widget>[
+            kv('ناخالص', '${faNum(_grossKg)} کیلو'),
+            kv(_weighOn ? 'تارا' : 'وزن گونی‌ها', '${faNum(_tare)} کیلو'),
+            if (_weighOn && _deductKg > 0) kv('کسر کیفیت', '${faNum(_deductKg)} کیلو'),
+            kv('خالص', '${faNum(_net)} کیلو', color: over ? scheme.error : null, strong: true),
+            kv('مبلغ تقریبی', Fmt.money(_revenue), strong: true),
+            if (_fxc.active && _fxc.priceCcyNum != null) ...[
+              kv('فی ارزی', faCcy(_fxc.ccy!, _fxc.priceCcyNum!, dec: _fxc.decimals)),
+              kv('مبلغ ارزی', faCcy(_fxc.ccy!, _net * _fxc.priceCcyNum!, dec: _fxc.decimals)),
+            ],
+          ]),
           if (tooHeavy)
             Padding(
               padding: const EdgeInsets.only(top: 6),
