@@ -15,6 +15,7 @@ import 'license_service.dart';
 import 'party_field.dart';
 import 'tax_choice.dart';
 import 'price_table_ui.dart' show PriceSuggestionHint;
+import 'sale_price_mode.dart'; // v94
 import 'fmt.dart' show Fmt, MoneyField;
 import 'form_layout.dart';
 import 'utils.dart';
@@ -107,6 +108,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
   final _small = TextEditingController();
   final _large = TextEditingController();
   final _price = TextEditingController();
+  final SalePriceModeCtl _pm = SalePriceModeCtl(); // v94: یک فی / پایه ۵۰ گرم / گرمی
   final FxDocController _fxc = FxDocController(); // S27c: ارز سند (نرخ دستی دلار حذف شد)
   final bool _fxEditBlocked = false; // v91 p3: دیگر true نمی‌شود (سند ارزی ویرایش می‌شود؛ ارز و نرخ ثابت)
   late bool _viewOnly = widget.locked && widget.editSaleId != null; // v91 p3
@@ -165,6 +167,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     _small.dispose();
     _large.dispose();
     _price.dispose();
+    _pm.dispose();
     _fxc.dispose();
     _buyer.dispose();
     _note.dispose();
@@ -563,6 +566,8 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     w.add(FormSection(title: (lot != null && _priceShown) ? '۳) فی فروش و هزینه‌ها' : 'هزینه‌ها', children: [
       if (lot != null && _fx && _priceShown) FxDocFields(c: _fxc, priceLabel: 'فی فروش ارزی (هر کیلو)', onChanged: _changed),
       FormGrid(gap: 12, children: [
+        if (lot != null && _priceEditable && !_fxc.active && !_useGrades)
+          KeyedSubtree(key: const ValueKey('saleMode'), child: SalePriceModeBox(ctl: _pm..prefillGram(lot['id'] as int?, lot['gram'] as num?), price: _price, onChanged: _changed, gap: g)), // v94: نحوهٔ قیمت‌گذاری
         if (lot != null && _priceShown && !_fxc.active && !_useGrades)
           KeyedSubtree(
               key: const ValueKey('price'),
