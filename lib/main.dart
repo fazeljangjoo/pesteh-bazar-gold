@@ -23,6 +23,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'app_lock.dart';
 import 'backup_screen.dart';
+import 'db.dart' show AppDb; // v94
+import 'widgets.dart' show confirm; // v94
 import 'due_alert.dart';
 import 'pay_approval_ui.dart' show PayApprovalNoticeHost; // S31.T31.3b
 import 'desktop_shell.dart';
@@ -215,8 +217,17 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Future<T?> _push<T extends Object?>(BuildContext c, Route<T> r) {
-    if (Platform.isWindows && _deskNav.currentState != null) return _deskNav.currentState!.push<T>(r);
+  Future<T?> _push<T extends Object?>(BuildContext c, Route<T> r) async {
+    final NavigatorState? nav = Platform.isWindows ? _deskNav.currentState : null;
+    if (nav != null) {
+      // v94: صفحهٔ تازه روی یک فرم باز ⇒ فرم زیرِ آن باز می‌ماند و همگام‌سازی خودکار تا بسته‌شدنش متوقف بود (تغییر دستگاه‌های دیگر نمی‌آمد).
+      if (nav.canPop() && AppDb.I.isEditing) {
+        final bool close = await confirm(nav.context,
+            'یک فرم باز است و تا بسته نشود تغییرات دستگاه‌های دیگر اینجا نمی‌آید.\nفرم بسته شود؟ (خرید و فروش نیمه‌کاره به‌صورت پیش‌نویس ذخیره می‌شوند)');
+        if (close && nav.mounted) nav.popUntil((Route<dynamic> x) => x.isFirst);
+      }
+      return nav.push<T>(r);
+    }
     return Navigator.push<T>(c, r);
   }
 
