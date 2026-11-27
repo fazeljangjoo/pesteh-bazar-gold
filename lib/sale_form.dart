@@ -686,10 +686,12 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     final w = <Widget>[];
     final lot = _selLot;
 
-    w.add(KeyedSubtree(key: const ValueKey('saleDate'), child: Align(alignment: AlignmentDirectional.centerStart, child: SizedBox(width: 320, child: DocDateField(label: 'تاریخ فروش', value: _date, onChanged: (DateTime d) { setState(() => _date = d); _fxc.setDate(d).then((_) => _changed()); }))))); // v91
-
-    // --- ۱) انتخاب پسته
-    w.add(FormSection(title: 'پسته (از انبار؛ هر فروش یک قلم)', children: [
+    // --- ۱) تاریخ، خریدار و پسته (v96: فشرده مثل فرم خرید — تاریخ و خریدار در یک ردیف بالای انتخاب پسته)
+    w.add(FormSection(title: 'پسته و خریدار', children: [
+      FormGrid(gap: 12, children: [
+        KeyedSubtree(key: const ValueKey('saleDate'), child: DocDateField(label: 'تاریخ فروش', value: _date, onChanged: (DateTime d) { setState(() => _date = d); _fxc.setDate(d).then((_) => _changed()); })), // v91
+        KeyedSubtree(key: const ValueKey('buyer'), child: FieldGate(field: 'sale.buyer', child: PartyField(controller: _buyer, label: 'خریدار (اختیاری)', gap: g))),
+      ]),
       SaleLotPicker(lots: _lots, selectedId: _selId, onSelect: _select, whNames: _whNames, showUsd: _fx), // v87: انتخاب لات مثل فرم شکست (به‌جای فهرست همهٔ لات‌ها)
       if (lot == null)
         const Padding(
@@ -721,9 +723,10 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
             onChanged: _changed,
             readOnly: !_priceEditable,
             priceField: _fxc.active ? null : MoneyField(controller: _price, label: _pp.priceLabel(pricedRows: _pp.pricing), required: true, gap: g, onChanged: _changed))),
-        if (_pp.baseGram || _pp.rows.isNotEmpty) numField(_gramCtl, 'گرم پسته (از انبار؛ قابل ویرایش)', gap: g, onChanged: _changed),
       ],
       FormGrid(gap: 12, children: [
+        if (lot != null && _priceShown && !_useGrades && (_pp.baseGram || _pp.rows.isNotEmpty))
+          numField(_gramCtl, 'گرم پسته (از انبار؛ قابل ویرایش)', gap: g, onChanged: _changed), // v96: در همان شبکهٔ فیلدها
         KeyedSubtree(
             key: const ValueKey('laborCost'),
             child: FieldGate(field: 'sale.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر (اختیاری)', gap: g))),
@@ -746,11 +749,15 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
             )),
           ),
         ],
-        if (lot != null && !_fx && _priceShown) FormSpan(span: 2, child: fxLockedField('فروش به ارز')),
+
         if (_priceShown)
           FormSpan(
               key: const ValueKey('taxChoice'),
               child: FieldGate(field: 'sale.price', child: TaxChoiceField(status: _taxStatus, rate: _taxRate, onChanged: (String? v) => setState(() => _taxStatus = v)))),
+        FormSpan( // v96: توضیحات در همین بخش (بخش جدای «توضیحات» حذف شد)
+            key: const ValueKey('note'),
+            span: 2,
+            child: FieldGate(field: 'sale.note', child: textField(_note, 'توضیحات (اختیاری)', lines: 1, gap: g))),
       ]),
       if (lot != null && _priceEditable && _priceTableOn && !_fxc.active && !_useGrades)
         PriceSuggestionHint(
@@ -760,16 +767,6 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
       if (_finOn && widget.editSaleId != null) FinBlockCard(docType: 'sale', docId: widget.editSaleId),
     ]));
 
-    // --- ۴) توضیحات
-    w.add(FormSection(title: 'توضیحات', children: [
-      FormGrid(gap: 12, children: [
-        KeyedSubtree(key: const ValueKey('buyer'), child: FieldGate(field: 'sale.buyer', child: PartyField(controller: _buyer, label: 'خریدار (اختیاری)', gap: g))),
-        FormSpan(
-            key: const ValueKey('note'),
-            span: 2,
-            child: FieldGate(field: 'sale.note', child: textField(_note, 'توضیحات (اختیاری)', lines: kWideForm(context) ? 1 : 2, gap: g))),
-      ]),
-    ]));
     return w;
   }
 
