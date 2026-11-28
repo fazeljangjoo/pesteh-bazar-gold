@@ -89,6 +89,11 @@ class ReportsHubScreen extends StatelessWidget {
   }
 }
 
+/// فقط آزمون: یک تب با دادهٔ آماده (بدون سرور و دیتابیس)
+@visibleForTesting
+Widget reportsTabForTest({RepProc? proc, List<Map<String, dynamic>>? purchases, List<Map<String, dynamic>>? sales, RepBalances? balances}) =>
+    proc != null ? _ProcTab(initial: proc) : (purchases != null ? _PurchasesTab(rows: purchases) : (sales != null ? _SalesTab(rows: sales) : _BalancesTab(data: balances)));
+
 Widget _wide(Widget child) => Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: child));
 
 Widget _head(String title, VoidCallback onPrint, {String? subtitle}) => Padding(
@@ -103,7 +108,26 @@ Widget _head(String title, VoidCallback onPrint, {String? subtitle}) => Padding(
       ]),
     );
 
-Widget _stats(List<MiniStat> s) => Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final MiniStat m in s) SizedBox(width: 170, child: m)]);
+/// v96: کارت عدد خلاصه (MiniStat خودِ charts.dart فقط داخل Row کار می‌کند — Expanded است — و این‌جا صفحه را خاکستری می‌کرد)
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value, this.color});
+  final String label, value;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
+            Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.black54), textAlign: TextAlign.center),
+            const SizedBox(height: 2),
+            Text(value, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color), textAlign: TextAlign.center),
+          ]),
+        ),
+      );
+}
+
+Widget _stats(List<_Stat> s) => Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final _Stat m in s) SizedBox(width: 180, child: m)]);
 
 /// جدول ساده با اسکرول افقی
 Widget _table(List<String> headers, List<List<String>> rows, {Set<int> numeric = const <int>{}, List<Color?>? rowColors}) => SingleChildScrollView(
@@ -130,7 +154,8 @@ Color? _plColor(double v) => v > 0.5 ? _cGreen : (v < -0.5 ? _cRed : null);
 // ============================================================ فراوری
 
 class _ProcTab extends StatefulWidget {
-  const _ProcTab();
+  const _ProcTab({this.initial});
+  final RepProc? initial; // آزمون: بدون سرور
   @override
   State<_ProcTab> createState() => _ProcTabState();
 }
@@ -144,6 +169,11 @@ class _ProcTabState extends State<_ProcTab> {
   @override
   void initState() {
     super.initState();
+    if (widget.initial != null) {
+      _r = widget.initial;
+      _loading = false;
+      return;
+    }
     _period.addListener(_load);
     _load();
   }
@@ -178,6 +208,13 @@ class _ProcTabState extends State<_ProcTab> {
         _err = e.network
             ? 'گزارش فراوری به اینترنت نیاز دارد؛ اتصال را بررسی کنید.'
             : (e.code == 404 || e.message.contains('نامعتبر') ? 'گزارش فراوری هنوز روی سرور فعال نشده است؛ پس از به‌روزرسانی سرور در دسترس است.' : e.message);
+        _loading = false;
+      });
+    } catch (e) {
+      // v96: هر خطای دیگر (پاسخ نامنتظره، …) ⇒ پیام به‌جای چرخش بی‌پایان
+      if (!mounted) return;
+      setState(() {
+        _err = '$e'.contains('Timeout') ? 'سرور پاسخ نداد؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.' : 'گزارش فراوری دریافت نشد: $e';
         _loading = false;
       });
     }
@@ -236,10 +273,10 @@ class _ProcTabState extends State<_ProcTab> {
       onRefresh: _load,
       child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
         _head('گزارش جامع فراوری', _printAll, subtitle: 'هر عملیات: ورودی و خروجی (وزن، کیفیت${m ? '، قیمت' : ''})، درصد پرت${m ? '، و سود و زیان پس از فروش خروجی‌ها' : ''}'),
-        _stats(<MiniStat>[
-          MiniStat(label: 'تعداد عملیات', value: faNum(r.orders.length, dec: 0)),
-          if (m) MiniStat(label: 'سود و زیان کل', value: _money(r.totalProfit), color: _plColor(r.totalProfit)),
-          MiniStat(label: 'خروجی فروش‌نرفته', value: _kg(r.totalRemainingKg)),
+        _stats(<_Stat>[
+          _Stat(label: 'تعداد عملیات', value: faNum(r.orders.length, dec: 0)),
+          if (m) _Stat(label: 'سود و زیان کل', value: _money(r.totalProfit), color: _plColor(r.totalProfit)),
+          _Stat(label: 'خروجی فروش‌نرفته', value: _kg(r.totalRemainingKg)),
         ]),
         const SizedBox(height: 12),
         // ---- سه ستون: شکست / سورت / آبخندان × داخلی / برون‌سپاری / امانی ----
@@ -400,13 +437,14 @@ class _OrderTile extends StatelessWidget {
 // ============================================================ خریدها
 
 class _PurchasesTab extends StatefulWidget {
-  const _PurchasesTab();
+  const _PurchasesTab({this.rows});
+  final List<Map<String, dynamic>>? rows; // آزمون
   @override
   State<_PurchasesTab> createState() => _PurchasesTabState();
 }
 
 class _PurchasesTabState extends State<_PurchasesTab> {
-  late Future<List<Map<String, dynamic>>> _f = AppDb.I.purchases();
+  late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : AppDb.I.purchases();
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
@@ -436,12 +474,12 @@ class _PurchasesTabState extends State<_PurchasesTab> {
                         if (m) <String>['مبلغ کل', _money(amt)],
                         <String>['مانده در انبار', _kg(rem)],
                       ])),
-                  _stats(<MiniStat>[
-                    MiniStat(label: 'تعداد خرید', value: faNum(cnt, dec: 0)),
-                    MiniStat(label: 'وزن کل', value: _kg(kg)),
-                    if (m) MiniStat(label: 'مبلغ کل', value: _money(amt)),
-                    if (m) MiniStat(label: 'میانگین فی', value: _money(kg > 0 ? amt / kg : 0)),
-                    MiniStat(label: 'مانده در انبار', value: _kg(rem)),
+                  _stats(<_Stat>[
+                    _Stat(label: 'تعداد خرید', value: faNum(cnt, dec: 0)),
+                    _Stat(label: 'وزن کل', value: _kg(kg)),
+                    if (m) _Stat(label: 'مبلغ کل', value: _money(amt)),
+                    if (m) _Stat(label: 'میانگین فی', value: _money(kg > 0 ? amt / kg : 0)),
+                    _Stat(label: 'مانده در انبار', value: _kg(rem)),
                   ]),
                   const SizedBox(height: 12),
                   if (g.isEmpty)
@@ -485,13 +523,14 @@ String _short(String s) => s.length > 8 ? '${s.substring(0, 8)}…' : s;
 // ============================================================ فروش‌ها
 
 class _SalesTab extends StatefulWidget {
-  const _SalesTab();
+  const _SalesTab({this.rows});
+  final List<Map<String, dynamic>>? rows; // آزمون
   @override
   State<_SalesTab> createState() => _SalesTabState();
 }
 
 class _SalesTabState extends State<_SalesTab> {
-  late Future<List<Map<String, dynamic>>> _f = AppDb.I.sales();
+  late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : AppDb.I.sales();
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
@@ -522,11 +561,11 @@ class _SalesTabState extends State<_SalesTab> {
                         if (m) <String>['مبلغ فروش', _money(amt)],
                         if (m) <String>['سود و زیان', _money(pr)],
                       ])),
-                  _stats(<MiniStat>[
-                    MiniStat(label: 'وزن فروش', value: _kg(kg)),
-                    if (m) MiniStat(label: 'مبلغ فروش', value: _money(amt)),
-                    if (m) MiniStat(label: 'سود و زیان', value: _money(pr), color: _plColor(pr)),
-                    if (m) MiniStat(label: 'حاشیه سود', value: _pct(amt > 0 ? pr / amt * 100 : 0)),
+                  _stats(<_Stat>[
+                    _Stat(label: 'وزن فروش', value: _kg(kg)),
+                    if (m) _Stat(label: 'مبلغ فروش', value: _money(amt)),
+                    if (m) _Stat(label: 'سود و زیان', value: _money(pr), color: _plColor(pr)),
+                    if (m) _Stat(label: 'حاشیه سود', value: _pct(amt > 0 ? pr / amt * 100 : 0)),
                   ]),
                   const SizedBox(height: 12),
                   if (g.isEmpty)
@@ -567,13 +606,14 @@ class _SalesTabState extends State<_SalesTab> {
 // ============================================================ بدهکاران و بستانکاران
 
 class _BalancesTab extends StatefulWidget {
-  const _BalancesTab();
+  const _BalancesTab({this.data});
+  final RepBalances? data; // آزمون
   @override
   State<_BalancesTab> createState() => _BalancesTabState();
 }
 
 class _BalancesTabState extends State<_BalancesTab> {
-  late Future<RepBalances> _f = _load();
+  late Future<RepBalances> _f = widget.data != null ? Future<RepBalances>.value(widget.data!) : _load();
   Future<RepBalances> _load() async => repBalances(await loadParties());
 
   String _totals(Map<String, double> t) =>

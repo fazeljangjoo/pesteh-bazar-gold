@@ -1,0 +1,82 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pesteh_bazar/ledger.dart' show PartyAccount;
+import 'package:pesteh_bazar/reports_hub_calc.dart';
+import 'package:pesteh_bazar/reports_hub_ui.dart';
+
+/// v96: هر چهار تب «گزارشات» با دادهٔ نمونه بدون خطای چیدمان ساخته می‌شوند (صفحهٔ خاکستری = خطای build).
+Future<void> _pump(WidgetTester t, Widget tab, {Size size = const Size(1400, 1000)}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: tab))));
+  await t.pumpAndSettle();
+  expect(t.takeException(), isNull);
+}
+
+final List<Map<String, dynamic>> _purchases = <Map<String, dynamic>>[
+  <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'net_weight': 1000, 'price': 100000, 'remaining': 400, 'date': '2026-11-01', 'is_mix': 0},
+  <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'net_weight': 300, 'price': 90000, 'remaining': 0, 'date': '2026-11-02', 'is_mix': 0},
+];
+
+final List<Map<String, dynamic>> _sales = <Map<String, dynamic>>[
+  <String, dynamic>{
+    'id': 1, 'date': '2026-11-05', 'price': 150000, 'net_weight': 100, 'labor_cost': 0, 'transport_cost': 0,
+    'items': <Map<String, dynamic>>[
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'weight': 60, 'cost_price': 100000, 'p_net_weight': 1000},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'weight': 40, 'cost_price': 160000, 'p_net_weight': 300},
+    ],
+  },
+];
+
+RepProc _proc() => RepProc(<Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 1, 'date': '2026-11-01', 'direction': 'internal', 'op_type': 'crack', 'op_label': 'شکست', 'party': 'کارگاه', 'pistachio_type': 'اکبری', 'line': 'خط ۱',
+        'input_kg': 1000, 'output_kg': 880, 'waste_pct': 12.0, 'sold_kg': 500, 'remaining_kg': 380, 'input_cost': 100000000, 'output_cost': 120000000,
+        'process_cost': 20000000, 'revenue': 76000000, 'cogs': 68000000, 'profit': 8000000,
+        'inputs': <Map<String, dynamic>>[<String, dynamic>{'code': 'A1', 'type': 'اکبری', 'kg': 1000, 'quality': <String, dynamic>{'gram': 30, 'dombest': 80}, 'unit_cost': 100000, 'cost': 100000000}],
+        'outputs': <Map<String, dynamic>>[
+          <String, dynamic>{'code': 'C1', 'type': 'شکسته', 'grade': 'A', 'kg': 880, 'quality': <String, dynamic>{'khandan': 95}, 'unit_cost': 136363, 'sold_kg': 500, 'remaining_kg': 380, 'avg_sale_price': 152000, 'profit': 8000000},
+        ],
+      },
+      <String, dynamic>{
+        'id': 2, 'date': '2026-11-03', 'direction': 'received', 'op_type': 'abkhandan', 'op_label': 'آبخندان', 'party': 'آقای الف', 'input_kg': 500, 'output_kg': 0,
+        'waste_pct': null, 'income': 2500000, 'profit': 2500000, 'inputs': <Map<String, dynamic>>[], 'outputs': <Map<String, dynamic>>[],
+      },
+    ], money: true);
+
+RepBalances _balances() => repBalances(<PartyAccount>[
+      PartyAccount('علی')
+        ..addCcy('IRR', 5000000)
+        ..addCcy('USD', -120.5),
+      PartyAccount('رضا')..addCcy('IRR', -2000000),
+    ]);
+
+void main() {
+  for (final Size s in <Size>[const Size(1400, 1000), const Size(420, 900)]) {
+    final String w = '${s.width.toInt()}px';
+    testWidgets('processing tab renders ($w)', (WidgetTester t) async {
+      await _pump(t, reportsTabForTest(proc: _proc()), size: s);
+      expect(find.text('سورت (تولید)'), findsWidgets);
+      final Finder tile = find.textContaining('شکست — اکبری');
+      await t.scrollUntilVisible(tile, 300, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+      await t.tap(tile.first);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('پسته ورودی'), findsOneWidget);
+    });
+    testWidgets('purchases tab renders ($w)', (WidgetTester t) async {
+      await _pump(t, reportsTabForTest(purchases: _purchases), size: s);
+      expect(find.text('خریدها به تفکیک نوع پسته'), findsOneWidget);
+    });
+    testWidgets('sales tab renders ($w)', (WidgetTester t) async {
+      await _pump(t, reportsTabForTest(sales: _sales), size: s);
+      expect(find.text('فروش‌ها به تفکیک پسته با سود و زیان'), findsOneWidget);
+    });
+    testWidgets('balances tab renders ($w)', (WidgetTester t) async {
+      await _pump(t, reportsTabForTest(balances: _balances()), size: s);
+      expect(find.text('علی'), findsWidgets);
+    });
+  }
+}
