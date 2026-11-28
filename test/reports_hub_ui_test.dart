@@ -118,6 +118,20 @@ void main() {
       expect(find.text('حسن'), findsOneWidget);
       expect(find.text('میانگین گرم'), findsOneWidget);
     });
+    testWidgets('stock overview tab renders lots with operations ($w)', (WidgetTester t) async {
+      await _pump(
+          t,
+          stockTabForTest(<Map<String, dynamic>>[
+            <String, dynamic>{'id': 1, 'code': 'A1', 'category_name': 'خشک', 'type_name': 'اکبری', 'seller': 'حسن', 'date': '2026-11-01', 'net_weight': 1000, 'remaining': 400, 'price': 100000, 'gram': 30, 'is_mix': 0},
+            <String, dynamic>{'id': 2, 'code': 'M2', 'category_name': 'خشک', 'type_name': 'اکبری', 'date': '2026-11-05', 'net_weight': 600, 'remaining': 600, 'price': 110000, 'is_mix': 1},
+          ], koutUse: <int, (double, String)>{1: (300, 'M2')}),
+          size: s);
+      expect(find.text('دید کلی موجودی انبار'), findsOneWidget);
+      await t.scrollUntilVisible(find.textContaining('رفته در کوت M2'), 300, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.textContaining('رفته در کوت M2'), findsOneWidget);
+    });
     testWidgets('balances tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(balances: _balances()), size: s);
       expect(find.text('علی'), findsWidgets);

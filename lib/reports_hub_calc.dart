@@ -486,3 +486,121 @@ List<RepSep> repSeps(List<Map<String, dynamic>> rows, {DateTime? from, DateTime?
       for (final Map<String, dynamic> r in rows)
         if (repInRange(r['date'], from, to)) RepSep(r),
     ]..sort((RepSep a, RepSep b) => b.date.compareTo(a.date));
+
+// ---------------- دید کلی موجودی انبار (v96) ----------------
+
+/// یک عملیات/وضعیت روی لات (متن + وزن اختیاری)
+class RepStockOp {
+  const RepStockOp(this.text, [this.kg]);
+  final String text;
+  final double? kg;
+}
+
+/// یک لات موجود در انبار
+class RepStockLot {
+  RepStockLot({
+    required this.id,
+    this.code = '',
+    this.type = '',
+    this.category = '',
+    this.seller = '',
+    this.date = '',
+    this.netKg = 0,
+    this.remainingKg = 0,
+    this.smallLeft = 0,
+    this.largeLeft = 0,
+    this.gram,
+    this.ounce = '',
+    this.price = 0,
+    this.warehouse = '',
+    this.consigned = false,
+    List<RepStockOp>? ops,
+  }) : ops = ops ?? <RepStockOp>[];
+  final int id;
+  final String code, type, category, seller, date, ounce, warehouse;
+  final double netKg, remainingKg, smallLeft, largeLeft, price;
+  final double? gram;
+  final bool consigned; // امانی (مال دیگران)
+  final List<RepStockOp> ops;
+  double get value => remainingKg * price;
+}
+
+class RepStockGroup {
+  RepStockGroup(this.category, this.type);
+  final String category, type;
+  final List<RepStockLot> lots = <RepStockLot>[];
+  String get label => category.isEmpty || type.contains(category) ? type : '$category — $type';
+  double get remainingKg => lots.fold<double>(0, (double a, RepStockLot l) => a + l.remainingKg);
+  double get netKg => lots.fold<double>(0, (double a, RepStockLot l) => a + l.netKg);
+  double get value => lots.fold<double>(0, (double a, RepStockLot l) => a + (l.consigned ? 0 : l.value));
+  double? get avgGram => _wAvg(lots.map((RepStockLot l) => (l.remainingKg, l.gram)));
+  double get avgPrice {
+    final double kg = lots.where((RepStockLot l) => !l.consigned).fold<double>(0, (double a, RepStockLot l) => a + l.remainingKg);
+    return kg > 0 ? value / kg : 0;
+  }
+}
+
+/// [lots] = ردیف‌های purchases با مانده (+ category_name)؛ [koutUse] = لات ⇒ (کیلوی رفته در کوت، کدهای کوت)؛
+/// [koutInputs] = کوت ⇒ تعداد لات ورودی؛ [sold] = لات ⇒ کیلوی فروش‌رفته.
+List<RepStockGroup> repStock(
+  List<Map<String, dynamic>> lots, {
+  Map<int, (double, String)> koutUse = const <int, (double, String)>{},
+  Map<int, int> koutInputs = const <int, int>{},
+  Map<int, double> sold = const <int, double>{},
+  Map<String, String> ounceCodes = const <String, String>{},
+  Map<String, String> warehouses = const <String, String>{},
+  bool includeConsigned = true,
+  String query = '',
+}) {
+  final String q = query.trim();
+  final Map<String, RepStockGroup> g = <String, RepStockGroup>{};
+  for (final Map<String, dynamic> p in lots) {
+    final double rem = _n(p['remaining']);
+    if (rem <= 0.0005) continue;
+    final int mix = _n(p['is_mix']).toInt();
+    if (mix == 3 && !includeConsigned) continue;
+    final int id = _n(p['id']).toInt();
+    final String code = '${p['code'] ?? ''}';
+    final List<RepStockOp> ops = <RepStockOp>[];
+    if (mix == 1) {
+      final bool sep = '${p['mix_kind'] ?? ''}' == 'sep';
+      final int n = koutInputs[id] ?? 0;
+      ops.add(RepStockOp('${sep ? 'جداسازی' : 'کوت'}${n > 0 ? ' از ${faNum(n, dec: 0)} لات' : ''}${'${p['mix_status'] ?? ''}' == 'open' ? ' — در جریان' : ''}'));
+    } else if (mix == 2) {
+      ops.add(RepStockOp(code.startsWith('B') ? 'خروجی فراوری' : (code.startsWith('S') ? 'خروجی جداسازی' : 'خروجی فراوری / جداسازی')));
+    } else if (mix == 3) {
+      ops.add(const RepStockOp('امانی (پستهٔ دیگران)'));
+    }
+    final (double, String)? ku = koutUse[id];
+    if (ku != null && ku.$1 > 0) ops.add(RepStockOp('رفته در کوت ${ku.$2}', ku.$1));
+    final double s = sold[id] ?? 0;
+    if (s > 0) ops.add(RepStockOp('فروش', s));
+    if (_n(p['stock_hold']) > 0) ops.add(const RepStockOp('بی‌فی — منتظر ثبت فی'));
+    final String type = _typeOf(p), cat = _catOf(p), seller = '${p['seller'] ?? ''}'.trim();
+    if (q.isNotEmpty && !code.contains(q) && !type.contains(q) && !seller.contains(q) && !cat.contains(q)) continue;
+    final String wh = '${p['warehouse_uid'] ?? ''}';
+    final RepStockGroup grp = g.putIfAbsent('$cat|$type', () => RepStockGroup(cat, type));
+    grp.lots.add(RepStockLot(
+      id: id,
+      code: code,
+      type: type,
+      category: cat,
+      seller: seller,
+      date: '${p['date'] ?? ''}',
+      netKg: _n(p['net_weight']),
+      remainingKg: rem,
+      smallLeft: _n(p['small_sacks_remaining']),
+      largeLeft: _n(p['large_sacks_remaining']),
+      gram: _n(p['gram']) > 0 ? _n(p['gram']) : null,
+      ounce: _ounceText(p, ounceCodes),
+      price: _n(p['price']),
+      warehouse: wh.isEmpty ? '' : (warehouses[wh] ?? ''),
+      consigned: mix == 3,
+      ops: ops,
+    ));
+  }
+  for (final RepStockGroup x in g.values) {
+    x.lots.sort((RepStockLot a, RepStockLot b) => b.date.compareTo(a.date));
+  }
+  return g.values.toList()..sort((RepStockGroup a, RepStockGroup b) => b.remainingKg.compareTo(a.remainingKg));
+}

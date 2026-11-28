@@ -195,6 +195,31 @@ void main() {
     expect(s.single.outputKg, 480);
   });
 
+  test('stock overview: lots in stock grouped by type with operations', () {
+    final List<Map<String, dynamic>> lots = <Map<String, dynamic>>[
+      <String, dynamic>{'id': 1, 'code': 'A1', 'category_name': 'خشک', 'type_name': 'اکبری', 'seller': 'حسن', 'date': '2026-11-01', 'net_weight': 1000, 'remaining': 400, 'price': 100, 'gram': 30, 'is_mix': 0},
+      <String, dynamic>{'id': 2, 'code': 'M2', 'category_name': 'خشک', 'type_name': 'اکبری', 'date': '2026-11-05', 'net_weight': 600, 'remaining': 600, 'price': 110, 'gram': 34, 'is_mix': 1, 'mix_status': 'open'},
+      <String, dynamic>{'id': 3, 'code': 'B3', 'category_name': 'خشک', 'type_name': 'شکسته', 'net_weight': 200, 'remaining': 200, 'price': 150, 'is_mix': 2},
+      <String, dynamic>{'id': 4, 'code': 'R4', 'category_name': 'خشک', 'type_name': 'فندقی', 'seller': 'رضا', 'net_weight': 50, 'remaining': 50, 'price': 0, 'is_mix': 3},
+      <String, dynamic>{'id': 5, 'code': 'A5', 'category_name': 'خشک', 'type_name': 'اکبری', 'net_weight': 100, 'remaining': 0, 'price': 100, 'is_mix': 0},
+    ];
+    final List<RepStockGroup> g = repStock(lots, koutUse: <int, (double, String)>{1: (300, 'M2')}, koutInputs: <int, int>{2: 3}, sold: <int, double>{1: 300});
+    final RepStockGroup ak = g.firstWhere((RepStockGroup x) => x.type == 'اکبری');
+    expect(ak.lots.map((RepStockLot l) => l.code), <String>['M2', 'A1']); // مانده صفر نمی‌آید؛ تازه‌ترها اول
+    expect(ak.remainingKg, 1000);
+    expect(ak.value, 400 * 100 + 600 * 110);
+    expect(ak.avgGram, closeTo((400 * 30 + 600 * 34) / 1000, 1e-9));
+    final RepStockLot a1 = ak.lots.last;
+    expect(a1.ops.map((RepStockOp o) => o.text), <String>['رفته در کوت M2', 'فروش']);
+    expect(ak.lots.first.ops.single.text, allOf(startsWith('کوت از '), endsWith('لات — در جریان')));
+    expect(g.firstWhere((RepStockGroup x) => x.type == 'شکسته').lots.single.ops.single.text, 'خروجی فراوری');
+    final RepStockGroup fa = g.firstWhere((RepStockGroup x) => x.type == 'فندقی');
+    expect(fa.lots.single.consigned, isTrue);
+    expect(fa.value, 0); // امانی در ارزش موجودی نیست
+    expect(repStock(lots, includeConsigned: false).any((RepStockGroup x) => x.type == 'فندقی'), isFalse);
+    expect(repStock(lots, query: 'حسن').single.lots.single.code, 'A1');
+  });
+
   test('balances: exchangers-only filter and print rows (name first, then amount)', () {
     final PartyAccount x = PartyAccount('صرافی الف')
       ..types.add('exchanger')

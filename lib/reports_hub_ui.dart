@@ -77,6 +77,7 @@ class ReportsHubScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final List<(String, IconData, Widget)> tabs = <(String, IconData, Widget)>[
+      ('دید کلی', Icons.inventory_2_outlined, const _StockTab()), // v96: موجودی انبار
       ('فراوری', Icons.precision_manufacturing_outlined, const _ProcTab()),
       ('خریدها', Icons.shopping_cart_outlined, const _PurchasesTab()),
       ('فروش‌ها', Icons.sell_outlined, const _SalesTab()),
@@ -122,6 +123,11 @@ class ReportsHubScreen extends StatelessWidget {
     );
   }
 }
+
+/// فقط آزمون: تب «دید کلی» با دادهٔ آماده
+@visibleForTesting
+Widget stockTabForTest(List<Map<String, dynamic>> lots, {Map<int, (double, String)> koutUse = const <int, (double, String)>{}, Map<int, double> sold = const <int, double>{}}) =>
+    _StockTab(data: _StockData(lots, koutUse, const <int, int>{}, sold, const <String, String>{}, const <String, String>{}));
 
 /// فقط آزمون: یک تب با دادهٔ آماده (بدون سرور و دیتابیس)
 @visibleForTesting
@@ -1320,4 +1326,140 @@ class _SepDetailPageState extends State<_SepDetailPage> {
                 ])),
     );
   }
+}
+
+// ============================================================ دید کلی موجودی (v96)
+
+class _StockData {
+  _StockData(this.lots, this.koutUse, this.koutInputs, this.sold, this.codes, this.warehouses);
+  final List<Map<String, dynamic>> lots;
+  final Map<int, (double, String)> koutUse;
+  final Map<int, int> koutInputs;
+  final Map<int, double> sold;
+  final Map<String, String> codes, warehouses;
+}
+
+Future<_StockData> _loadStock() async {
+  final d = await AppDb.I.db;
+  List<Map<String, dynamic>> q(List<Map<String, Object?>> r) => r.map((Map<String, Object?> e) => Map<String, dynamic>.from(e)).toList();
+  final List<Map<String, dynamic>> lots = q(await d.rawQuery(
+      'SELECT p.id, p.code, p.type_name, p.date, p.net_weight, p.remaining, p.small_sacks_remaining, p.large_sacks_remaining, p.gram, p.ounce, p.ounce_uid, '
+      'p.price, p.seller, p.is_mix, p.mix_status, p.mix_kind, p.stock_hold, p.warehouse_uid, c.name AS category_name '
+      'FROM purchases p JOIN categories c ON c.id = p.category_id WHERE p.remaining > 0.0005'));
+  final Map<int, (double, String)> koutUse = <int, (double, String)>{
+    for (final Map<String, dynamic> r in q(await d.rawQuery(
+        'SELECT ms.source_purchase_id AS id, SUM(ms.weight) AS kg, GROUP_CONCAT(m.code, \'، \') AS codes FROM mix_sources ms JOIN purchases m ON m.id = ms.mix_purchase_id GROUP BY ms.source_purchase_id')))
+      (r['id'] as num).toInt(): (((r['kg'] as num?) ?? 0).toDouble(), '${r['codes'] ?? ''}'),
+  };
+  final Map<int, int> koutInputs = <int, int>{
+    for (final Map<String, dynamic> r in q(await d.rawQuery('SELECT mix_purchase_id AS id, COUNT(*) AS n FROM mix_sources GROUP BY mix_purchase_id')))
+      (r['id'] as num).toInt(): (r['n'] as num).toInt(),
+  };
+  final Map<int, double> sold = <int, double>{
+    for (final Map<String, dynamic> r in q(await d.rawQuery('SELECT purchase_id AS id, SUM(weight) AS kg FROM sale_items GROUP BY purchase_id')))
+      (r['id'] as num).toInt(): ((r['kg'] as num?) ?? 0).toDouble(),
+  };
+  Map<String, String> codes = <String, String>{}, wh = <String, String>{};
+  try {
+    codes = await StockLookup.ounceCodes();
+  } catch (_) {}
+  try {
+    wh = await StockLookup.warehouseNames();
+  } catch (_) {}
+  return _StockData(lots, koutUse, koutInputs, sold, codes, wh);
+}
+
+class _StockTab extends StatefulWidget {
+  const _StockTab({this.data});
+  final _StockData? data; // آزمون
+  @override
+  State<_StockTab> createState() => _StockTabState();
+}
+
+class _StockTabState extends State<_StockTab> {
+  late Future<_StockData> _f = widget.data != null ? Future<_StockData>.value(widget.data!) : _loadStock();
+  String _q = '';
+  bool _consigned = true;
+
+  String _ops(RepStockLot l) => l.ops.isEmpty ? 'بدون عملیات' : l.ops.map((RepStockOp o) => o.kg == null ? o.text : '${o.text} ${_kg(o.kg!)}').join(' · ');
+  String _sacks(RepStockLot l) => l.smallLeft <= 0 && l.largeLeft <= 0 ? '—' : '${faNum(l.smallLeft, dec: 0)} کوچک / ${faNum(l.largeLeft, dec: 0)} بزرگ';
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<_StockData>(
+        future: _f,
+        builder: (BuildContext c, AsyncSnapshot<_StockData> s) {
+          if (s.hasError) return Center(child: Text('خطا در خواندن موجودی: ${s.error}'));
+          if (!s.hasData) return const Center(child: CircularProgressIndicator());
+          final _StockData d = s.data!;
+          final List<RepStockGroup> g = repStock(d.lots,
+              koutUse: d.koutUse, koutInputs: d.koutInputs, sold: d.sold, ounceCodes: d.codes, warehouses: d.warehouses, includeConsigned: _consigned, query: _q);
+          final bool m = _canMoney;
+          final double kg = g.fold<double>(0, (double a, RepStockGroup x) => a + x.remainingKg);
+          final double val = g.fold<double>(0, (double a, RepStockGroup x) => a + x.value);
+          final int lots = g.fold<int>(0, (int a, RepStockGroup x) => a + x.lots.length);
+          final List<String> headers = <String>['نوع پسته / تاریخ و کد لات', 'فروشنده', 'مانده', 'وزن خالص', 'گونی مانده', 'گرم', 'اونس', 'انبار', if (m) 'بها هر کیلو', if (m) 'ارزش مانده', 'عملیات / وضعیت'];
+          final List<List<String>> rows = <List<String>>[
+            for (final RepStockGroup x in g) ...<List<String>>[
+              <String>[x.label, '${faNum(x.lots.length, dec: 0)} لات', _kg(x.remainingKg), _kg(x.netKg), '', _g(x.avgGram), '', '', if (m) _money(x.avgPrice), if (m) _money(x.value), ''],
+              for (final RepStockLot l in x.lots)
+                <String>[
+                  '    ${_date(l.date)}  ${l.code}', l.seller.isEmpty ? '—' : l.seller, _kg(l.remainingKg), _kg(l.netKg), _sacks(l), _g(l.gram), l.ounce.isEmpty ? '—' : l.ounce,
+                  l.warehouse.isEmpty ? '—' : l.warehouse, if (m) l.consigned ? '—' : _money(l.price), if (m) l.consigned ? '—' : _money(l.value), _ops(l),
+                ],
+            ],
+          ];
+          return RefreshIndicator(
+            onRefresh: () async => setState(() => _f = _loadStock()),
+            child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+              _head(
+                'دید کلی موجودی انبار',
+                () => _print(context,
+                    title: 'دید کلی موجودی انبار${_q.isEmpty ? '' : ' — «$_q»'}',
+                    kv: <List<String>>[
+                      <String>['تعداد لات', faNum(lots, dec: 0)],
+                      <String>['موجودی کل', _kg(kg)],
+                      if (m) <String>['ارزش موجودی (بدون امانی)', _money(val)],
+                    ],
+                    headers: headers,
+                    rows: rows),
+                subtitle: 'همهٔ لات‌های دارای مانده، به تفکیک نوع؛ با جزئیات هر لات و عملیاتی که روی آن انجام شده (موجودی امروز؛ بازهٔ تاریخ روی این تب اثری ندارد)',
+              ),
+              Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: <Widget>[
+                SizedBox(
+                  width: 320,
+                  child: TextField(
+                    decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), labelText: 'جست‌وجوی کد، نوع یا فروشنده'),
+                    onChanged: (String v) => setState(() => _q = v.trim()),
+                  ),
+                ),
+                FilterChip(label: const Text('پستهٔ امانی هم باشد'), selected: _consigned, onSelected: (bool v) => setState(() => _consigned = v)),
+              ]),
+              const SizedBox(height: 8),
+              _stats(<_Stat>[
+                _Stat(label: 'تعداد لات', value: faNum(lots, dec: 0)),
+                _Stat(label: 'موجودی کل', value: _kg(kg)),
+                if (m) _Stat(label: 'ارزش موجودی', value: _money(val)),
+                _Stat(label: 'تعداد نوع', value: faNum(g.length, dec: 0)),
+              ]),
+              const SizedBox(height: 12),
+              if (g.isEmpty)
+                const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('پسته‌ای در انبار نیست')))
+              else ...<Widget>[
+                ChartCard(
+                  title: 'سهم هر نوع از موجودی',
+                  child: Center(
+                    child: DonutChart(
+                      slices: <ChartSlice>[for (int i = 0; i < g.length && i < 8; i++) ChartSlice(g[i].label, g[i].remainingKg, _palette[i % _palette.length])],
+                      centerTitle: 'موجودی',
+                      format: (double v) => _kg(v),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{2, 3, 5, 8, 9}, boldGroups: true))),
+              ],
+            ])),
+          );
+        },
+      );
 }
