@@ -3133,7 +3133,8 @@ class AppDb {
     // یک کوئری برای همهٔ اقلام (قبلاً برای هر فروش یک کوئری جدا بود)
     final all = await d.rawQuery('''
         SELECT si.sale_id AS _sid, si.weight, si.item_price, si.small_sacks, si.large_sacks, si.purchase_id AS purchase_id,
-               p.code AS code, $_salesCostSql AS cost_price, p.price_usd AS cost_price_usd, ${consPurchaseDateSql()} AS purchase_date, p.type_name AS type_name, p.base_type AS base_type, p.labor_cost AS p_labor_cost, p.transport_cost AS p_transport_cost, p.net_weight AS p_net_weight, c.name AS category_name
+               p.code AS code, $_salesCostSql AS cost_price, p.price_usd AS cost_price_usd, ${consPurchaseDateSql()} AS purchase_date, p.type_name AS type_name, p.base_type AS base_type, p.labor_cost AS p_labor_cost, p.transport_cost AS p_transport_cost, p.net_weight AS p_net_weight, c.name AS category_name,
+               p.ccy AS p_ccy, p.fx_rate AS p_fx_rate, p.price_ccy AS p_price_ccy
         FROM sale_items si
         JOIN purchases p ON p.id = si.purchase_id
         JOIN categories c ON c.id = p.category_id

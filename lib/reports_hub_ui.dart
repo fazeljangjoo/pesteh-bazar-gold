@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'charts.dart';
 import 'db.dart' show AppDb;
 import 'fmt.dart' show Fmt;
+import 'fx_doc_field.dart' show kFxRialPerStoredUnit;
+import 'fx_profit.dart' show FxRateBook;
 import 'ledger.dart' show loadParties;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
@@ -529,22 +531,52 @@ class _SalesTab extends StatefulWidget {
   State<_SalesTab> createState() => _SalesTabState();
 }
 
+/// نرخ ثبت‌شدهٔ ارزها برای «بهای ارزی» لات‌های ریالی (روز خرید). بدون پلن ارزی یا خطا ⇒ null (نرخ روز فروش به‌کار می‌رود).
+Future<FxRateBook?> _rateBook() async {
+  try {
+    return await FxRateBook.load();
+  } catch (_) {
+    return null;
+  }
+}
+
 class _SalesTabState extends State<_SalesTab> {
-  late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : AppDb.I.sales();
+  late Future<(List<Map<String, dynamic>>, FxRateBook?)> _f = _load();
+
+  Future<(List<Map<String, dynamic>>, FxRateBook?)> _load() async =>
+      (widget.rows ?? await AppDb.I.sales(), widget.rows != null ? null : await _rateBook());
+
+  double get _rps {
+    try {
+      return kFxRialPerStoredUnit;
+    } catch (_) {
+      return 10;
+    }
+  }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
+  Widget build(BuildContext context) => FutureBuilder<(List<Map<String, dynamic>>, FxRateBook?)>(
         future: _f,
-        builder: (BuildContext c, AsyncSnapshot<List<Map<String, dynamic>>> s) {
+        builder: (BuildContext c, AsyncSnapshot<(List<Map<String, dynamic>>, FxRateBook?)> s) {
+          if (s.hasError) return Center(child: Text('خطا در خواندن فروش‌ها: ${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
           return ValueListenableBuilder<int?>(
             valueListenable: _period,
             builder: (BuildContext c, int? _, Widget? __) {
-              final List<RepGroup> g = repSalesByType(s.data!, from: _from);
+              final FxRateBook? book = s.data!.$2;
+              final List<RepGroup> all = repSalesByType(s.data!.$1, from: _from, rialPerStored: _rps, rateOf: book?.rateOf);
+              final List<RepGroup> g = all.where((RepGroup x) => !x.isFx).toList();
+              final Map<String, List<RepGroup>> fx = <String, List<RepGroup>>{};
+              for (final RepGroup x in all.where((RepGroup x) => x.isFx)) {
+                (fx[x.ccy] ??= <RepGroup>[]).add(x);
+              }
               final bool m = _canMoney;
-              final double kg = g.fold<double>(0, (double a, RepGroup x) => a + x.kg);
+              final double kg = all.fold<double>(0, (double a, RepGroup x) => a + x.kg);
               final double amt = g.fold<double>(0, (double a, RepGroup x) => a + x.amount);
               final double pr = g.fold<double>(0, (double a, RepGroup x) => a + x.profit);
+              final double fxGain = all.fold<double>(0, (double a, RepGroup x) => a + x.fxGain);
+              String cc(String ccy, double v) => faCcy(ccy, v, dec: 2);
+              double sumOf(List<RepGroup> l, double Function(RepGroup) f) => l.fold<double>(0, (double a, RepGroup x) => a + f(x));
               final List<String> headers = <String>['نوع پسته', 'تعداد فروش', 'وزن', if (m) 'مبلغ فروش', if (m) 'میانگین فی', if (m) 'بهای تمام‌شده', if (m) 'هزینهٔ جانبی', if (m) 'سود و زیان', if (m) 'حاشیه سود'];
               final List<List<String>> rows = <List<String>>[
                 for (final RepGroup x in g)
@@ -553,45 +585,105 @@ class _SalesTabState extends State<_SalesTab> {
                     if (m) _money(x.amount), if (m) _money(x.avgPrice), if (m) _money(x.cost), if (m) _money(x.extra), if (m) _money(x.profit), if (m) _pct(x.marginPct),
                   ],
               ];
+              // جدول هر ارز: مبالغ به همان ارز + سود/زیان نوسان ارز (ریالی)
+              final List<String> fxHeaders = <String>[...headers, if (m) 'سود/زیان نوسان ارز (ریالی)'];
+              List<List<String>> fxRows(List<RepGroup> l) => <List<String>>[
+                    for (final RepGroup x in l)
+                      <String>[
+                        x.label, faNum(x.count, dec: 0), _kg(x.kg),
+                        if (m) cc(x.ccy, x.amount), if (m) cc(x.ccy, x.avgPrice), if (m) cc(x.ccy, x.cost), if (m) cc(x.ccy, x.extra), if (m) cc(x.ccy, x.profit), if (m) _pct(x.marginPct),
+                        if (m) _money(x.fxGain),
+                      ],
+                  ];
+              void printAll() => _print(context,
+                  title: 'گزارش فروش‌ها به تفکیک پسته',
+                  kv: <List<String>>[
+                    <String>['وزن فروش', _kg(kg)],
+                    if (m && g.isNotEmpty) <String>['فروش ریالی', _money(amt)],
+                    if (m && g.isNotEmpty) <String>['سود و زیان ریالی', _money(pr)],
+                    if (m)
+                      for (final MapEntry<String, List<RepGroup>> e in fx.entries) ...<List<String>>[
+                        <String>['فروش ${e.key}', cc(e.key, sumOf(e.value, (RepGroup x) => x.amount))],
+                        <String>['سود و زیان ${e.key}', cc(e.key, sumOf(e.value, (RepGroup x) => x.profit))],
+                      ],
+                    if (m && fx.isNotEmpty) <String>['سود/زیان نوسان ارز (ریالی)', _money(fxGain)],
+                  ],
+                  headers: (m && fx.isNotEmpty) ? fxHeaders : headers,
+                  rows: <List<String>>[
+                    for (final List<String> r in rows) <String>[...r, if (m && fx.isNotEmpty) '—'],
+                    for (final List<RepGroup> l in fx.values) ...fxRows(l),
+                  ]);
               return RefreshIndicator(
-                onRefresh: () async => setState(() => _f = AppDb.I.sales()),
+                onRefresh: () async => setState(() => _f = _load()),
                 child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-                  _head('فروش‌ها به تفکیک پسته با سود و زیان', () => _print(context, title: 'گزارش فروش‌ها به تفکیک پسته', headers: headers, rows: rows, kv: <List<String>>[
-                        <String>['وزن فروش', _kg(kg)],
-                        if (m) <String>['مبلغ فروش', _money(amt)],
-                        if (m) <String>['سود و زیان', _money(pr)],
-                      ])),
+                  _head('فروش‌ها به تفکیک پسته با سود و زیان', printAll,
+                      subtitle: fx.isEmpty ? null : 'فروش‌های ارزی جدا و به ارز خودشان؛ سود/زیان نوسان ارز = سودی که از تغییر نرخ بین خرید و فروش آمده'),
                   _stats(<_Stat>[
                     _Stat(label: 'وزن فروش', value: _kg(kg)),
-                    if (m) _Stat(label: 'مبلغ فروش', value: _money(amt)),
-                    if (m) _Stat(label: 'سود و زیان', value: _money(pr), color: _plColor(pr)),
-                    if (m) _Stat(label: 'حاشیه سود', value: _pct(amt > 0 ? pr / amt * 100 : 0)),
+                    if (m && g.isNotEmpty) _Stat(label: 'فروش ریالی', value: _money(amt)),
+                    if (m && g.isNotEmpty) _Stat(label: 'سود و زیان ریالی', value: _money(pr), color: _plColor(pr)),
+                    if (m && g.isNotEmpty) _Stat(label: 'حاشیه سود ریالی', value: _pct(amt > 0 ? pr / amt * 100 : 0)),
+                    if (m)
+                      for (final MapEntry<String, List<RepGroup>> e in fx.entries) ...<_Stat>[
+                        _Stat(label: 'فروش ${e.key}', value: cc(e.key, sumOf(e.value, (RepGroup x) => x.amount))),
+                        _Stat(
+                            label: 'سود و زیان ${e.key}',
+                            value: cc(e.key, sumOf(e.value, (RepGroup x) => x.profit)),
+                            color: _plColor(sumOf(e.value, (RepGroup x) => x.profit))),
+                      ],
+                    if (m && fx.isNotEmpty) _Stat(label: 'سود/زیان نوسان ارز', value: _money(fxGain), color: _plColor(fxGain)),
                   ]),
                   const SizedBox(height: 12),
-                  if (g.isEmpty)
+                  if (all.isEmpty)
                     const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('در این بازه فروشی ثبت نشده است')))
                   else ...<Widget>[
-                    ChartCard(
-                      title: m ? 'فروش و سود هر پسته' : 'وزن فروش هر پسته',
-                      child: GroupedBarChart(
-                        groups: <BarGroup>[for (final RepGroup x in g.take(10)) BarGroup(_short(x.type), x.label, m ? <double>[x.amount, x.profit] : <double>[x.kg])],
-                        series: m
-                            ? const <BarSeries>[BarSeries('مبلغ فروش', _cBlue), BarSeries('سود و زیان', _cGreen, negativeColor: _cRed)]
-                            : const <BarSeries>[BarSeries('وزن', _cGreen)],
-                        format: m ? (double v) => _money(v) : (double v) => _kg(v),
-                        compact: m ? faCompactMoney : (double v) => faCompact(v),
+                    if (g.isNotEmpty) ...<Widget>[
+                      ChartCard(
+                        title: m ? 'فروش و سود هر پسته (ریالی)' : 'وزن فروش هر پسته',
+                        child: GroupedBarChart(
+                          groups: <BarGroup>[for (final RepGroup x in g.take(10)) BarGroup(_short(x.type), x.label, m ? <double>[x.amount, x.profit] : <double>[x.kg])],
+                          series: m
+                              ? const <BarSeries>[BarSeries('مبلغ فروش', _cBlue), BarSeries('سود و زیان', _cGreen, negativeColor: _cRed)]
+                              : const <BarSeries>[BarSeries('وزن', _cGreen)],
+                          format: m ? (double v) => _money(v) : (double v) => _kg(v),
+                          compact: m ? faCompactMoney : (double v) => faCompact(v),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Card(
-                        child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: _table(headers, rows,
-                                numeric: const <int>{1, 2, 3, 4, 5, 6, 7, 8}, rowColors: m ? <Color?>[for (final RepGroup x in g) _plColor(x.profit)] : null))),
+                      const SizedBox(height: 12),
+                      if (fx.isNotEmpty)
+                        const Padding(padding: EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text('فروش‌های ریالی', style: TextStyle(fontWeight: FontWeight.bold))),
+                      Card(
+                          child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: _table(headers, rows,
+                                  numeric: const <int>{1, 2, 3, 4, 5, 6, 7, 8}, rowColors: m ? <Color?>[for (final RepGroup x in g) _plColor(x.profit)] : null))),
+                    ],
+                    for (final MapEntry<String, List<RepGroup>> e in fx.entries) ...<Widget>[
+                      const SizedBox(height: 12),
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                          child: Text('فروش‌های ${e.key} (به ارز خودش)', style: const TextStyle(fontWeight: FontWeight.bold))),
+                      if (m)
+                        ChartCard(
+                          title: 'فروش و سود هر پسته (${e.key})',
+                          child: GroupedBarChart(
+                            groups: <BarGroup>[for (final RepGroup x in e.value.take(10)) BarGroup(_short(x.type), x.label, <double>[x.amount, x.profit])],
+                            series: const <BarSeries>[BarSeries('مبلغ فروش', _cBlue), BarSeries('سود و زیان', _cGreen, negativeColor: _cRed)],
+                            format: (double v) => cc(e.key, v),
+                            compact: (double v) => faCompact(v),
+                          ),
+                        ),
+                      Card(
+                          child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: _table(m ? fxHeaders : headers, fxRows(e.value), numeric: const <int>{1, 2, 3, 4, 5, 6, 7, 8, 9}))),
+                    ],
                     if (m)
                       const Padding(
                         padding: EdgeInsets.all(8),
-                        child: Text('بهای تمام‌شده = فی خرید یا فی تمام‌شدهٔ فراوری هر لات + هزینهٔ کارگر و حمل خرید؛ هزینهٔ جانبی = کارگر و حمل همان فروش.',
+                        child: Text(
+                            'بهای تمام‌شده = فی خرید یا فی تمام‌شدهٔ فراوری هر لات + هزینهٔ کارگر و حمل خرید؛ هزینهٔ جانبی = کارگر و حمل همان فروش. '
+                            'در فروش ارزی، بهای لاتی که به همان ارز خریده شده با فی ارزی خرید حساب می‌شود و بهای لات ریالی با نرخ همان ارز در روز خرید.',
                             style: TextStyle(fontSize: 11.5, color: Colors.black54)),
                       ),
                   ],
@@ -646,53 +738,73 @@ class _BalancesTabState extends State<_BalancesTab> {
         ),
       );
 
+  String _side = 'all'; // v96: all | debt | credit
+  bool _xchOnly = false; // v96: فقط صرافان
+
+  void _printBalances(RepBalances r) {
+    final String who = _xchOnly ? ' — صرافان' : '';
+    final String title = switch (_side) { 'debt' => 'گزارش بدهکاران', 'credit' => 'گزارش بستانکاران', _ => 'گزارش بدهکاران و بستانکاران' } + who;
+    _print(context,
+        title: title,
+        kv: <List<String>>[
+          if (_side != 'credit') <String>['جمع بدهکاران (طلب ما)', _totals(r.debtTotal).replaceAll('\n', ' ، ')],
+          if (_side != 'debt') <String>['جمع بستانکاران (بدهی ما)', _totals(r.creditTotal).replaceAll('\n', ' ، ')],
+        ],
+        headers: <String>['نام', 'مبلغ', if (_side == 'all') 'وضعیت'],
+        rows: repBalancePrintRows(r, _side, _bal));
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<RepBalances>(
         future: _f,
         builder: (BuildContext c, AsyncSnapshot<RepBalances> s) {
           if (s.hasError) return Center(child: Text('خطا در خواندن مانده‌ها: ${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final RepBalances r = s.data!;
-          final List<RepBalance> topIrr = r.debtors.where((RepBalance b) => b.ccy == 'IRR').take(8).toList();
-          final int n = r.debtors.length > r.creditors.length ? r.debtors.length : r.creditors.length;
+          final RepBalances r = _xchOnly ? s.data!.exchangersOnly() : s.data!;
+          final bool showD = _side != 'credit', showC = _side != 'debt';
+          final List<RepBalance> top = (showD ? r.debtors : r.creditors).where((RepBalance b) => b.ccy == 'IRR').take(8).toList();
           return RefreshIndicator(
             onRefresh: () async => setState(() => _f = _load()),
             child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-              _head(
-                'بدهکاران و بستانکاران',
-                () => _print(context,
-                    title: 'گزارش بدهکاران و بستانکاران',
-                    kv: <List<String>>[
-                      <String>['جمع بدهکاران (طلب ما)', _totals(r.debtTotal).replaceAll('\n', ' ، ')],
-                      <String>['جمع بستانکاران (بدهی ما)', _totals(r.creditTotal).replaceAll('\n', ' ، ')],
-                    ],
-                    headers: <String>['بدهکار', 'مبلغ بدهکاری', 'بستانکار', 'مبلغ بستانکاری'],
-                    rows: <List<String>>[
-                      for (int i = 0; i < n; i++)
-                        <String>[
-                          i < r.debtors.length ? r.debtors[i].party : '', i < r.debtors.length ? _bal(r.debtors[i].ccy, r.debtors[i].amount) : '',
-                          i < r.creditors.length ? r.creditors[i].party : '', i < r.creditors.length ? _bal(r.creditors[i].ccy, r.creditors[i].amount) : '',
-                        ],
-                    ]),
-                subtitle: 'هر مانده به همان ارزی که بدهی یا طلب است (ریالی، دلاری، …)',
-              ),
-              if (topIrr.isNotEmpty)
+              _head('بدهکاران و بستانکاران', () => _printBalances(r), subtitle: 'هر مانده به همان ارزی که بدهی یا طلب است (ریالی، دلاری، …) — چاپ طبق فیلتر'),
+              Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: <Widget>[
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const <ButtonSegment<String>>[
+                    ButtonSegment<String>(value: 'all', label: Text('همه')),
+                    ButtonSegment<String>(value: 'debt', label: Text('فقط بدهکاران')),
+                    ButtonSegment<String>(value: 'credit', label: Text('فقط بستانکاران')),
+                  ],
+                  selected: <String>{_side},
+                  onSelectionChanged: (Set<String> v) => setState(() => _side = v.first),
+                ),
+                FilterChip(
+                  avatar: const Icon(Icons.currency_exchange, size: 18),
+                  label: const Text('فقط صرافان'),
+                  selected: _xchOnly,
+                  onSelected: (bool v) => setState(() => _xchOnly = v),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              if (top.isNotEmpty)
                 ChartCard(
-                  title: 'بزرگ‌ترین بدهکاران ریالی',
+                  title: showD ? 'بزرگ‌ترین بدهکاران ریالی' : 'بزرگ‌ترین بستانکاران ریالی',
                   child: GroupedBarChart(
-                    groups: <BarGroup>[for (final RepBalance b in topIrr) BarGroup(_short(b.party), b.party, <double>[b.amount])],
-                    series: const <BarSeries>[BarSeries('بدهکاری', _cGold)],
+                    groups: <BarGroup>[for (final RepBalance b in top) BarGroup(_short(b.party), b.party, <double>[b.amount])],
+                    series: <BarSeries>[BarSeries(showD ? 'بدهکاری' : 'بستانکاری', showD ? _cGold : _cRed)],
                     format: (double v) => _money(v),
                     compact: faCompactMoney,
                   ),
                 ),
               const SizedBox(height: 8),
               LayoutBuilder(builder: (BuildContext c, BoxConstraints bc) {
-                final Widget d = _col('بدهکاران (به ما بدهکارند)', _cGreen, r.debtors, r.debtTotal);
-                final Widget k = _col('بستانکاران (ما بدهکاریم)', _cRed, r.creditors, r.creditTotal);
-                return bc.maxWidth > 700
-                    ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Expanded(child: d), Expanded(child: k)])
-                    : Column(children: <Widget>[d, k]);
+                final List<Widget> cols = <Widget>[
+                  if (showD) _col('بدهکاران (به ما بدهکارند)', _cGreen, r.debtors, r.debtTotal),
+                  if (showC) _col('بستانکاران (ما بدهکاریم)', _cRed, r.creditors, r.creditTotal),
+                ];
+                return bc.maxWidth > 700 && cols.length > 1
+                    ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[for (final Widget w in cols) Expanded(child: w)])
+                    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cols);
               }),
             ])),
           );

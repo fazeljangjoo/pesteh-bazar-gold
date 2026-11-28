@@ -57,6 +57,70 @@ void main() {
     expect(r.debtTotal.containsKey('USD'), isFalse);
   });
 
+  // v96: فروش ارزی — خرید ۱۰ دلار با نرخ ۱٬۰۰۰٬۰۰۰ ریال، فروش ۱۲ دلار با نرخ ۱٬۲۰۰٬۰۰۰ ریال (واحد ذخیره = تومان)
+  Map<String, dynamic> fxSale({double rate = 1200000, double usdPrice = 12, Map<String, dynamic>? item}) => <String, dynamic>{
+        'id': rate, 'date': '2026-11-10', 'ccy': 'USD', 'fx_rate': rate, 'net_weight': 1000, 'price': usdPrice * rate / 10, 'total_ccy': usdPrice * 1000,
+        'labor_cost': 0, 'transport_cost': 0,
+        'items': <Map<String, dynamic>>[
+          item ?? <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'weight': 1000, 'cost_price': 1000000, 'p_net_weight': 1000,
+            'p_ccy': 'USD', 'p_price_ccy': 10, 'p_fx_rate': 1000000, 'purchase_date': '2026-10-01'},
+        ],
+      };
+
+  test('fx sale in its own currency + gain from the rate change', () {
+    final RepFxLine l = repFxSale(fxSale(), rialPerStored: 10)!;
+    expect(l.ccy, 'USD');
+    expect(l.revenue, closeTo(12000, 1e-6));
+    expect(l.cost, closeTo(10000, 1e-6));
+    expect(l.profit, closeTo(2000, 1e-6));
+    expect(l.profitStored, closeTo(440000000, 1e-3)); // سود ریالی (تومان)
+    expect(l.fxGain, closeTo(200000000, 1e-3)); // ۱۰٬۰۰۰ دلار بها × (۱۲۰٬۰۰۰ − ۱۰۰٬۰۰۰)
+    expect(repFxSale(<String, dynamic>{'ccy': 'IRR', 'fx_rate': 1}, rialPerStored: 10), isNull);
+  });
+
+  test('fx sale of a rial lot uses the purchase-day rate, else the sale rate', () {
+    final Map<String, dynamic> rialLot = <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'weight': 1000, 'cost_price': 1100000, 'p_net_weight': 1000, 'purchase_date': '2026-10-01'};
+    final RepFxLine a = repFxSale(fxSale(item: rialLot), rialPerStored: 10, rateOf: (String c, String d) => 110000)!;
+    expect(a.cost, closeTo(10000, 1e-6));
+    expect(a.fxGain, closeTo(10000 * (120000 - 110000), 1e-3));
+    final RepFxLine b = repFxSale(fxSale(item: rialLot), rialPerStored: 10)!; // نرخ خرید نیست ⇒ نرخ فروش ⇒ نوسان صفر
+    expect(b.fxGain, closeTo(0, 1e-3));
+  });
+
+  test('fx totals across sales at different rates sum each sale''s own gain; sales report groups per currency', () {
+    final List<Map<String, dynamic>> sales = <Map<String, dynamic>>[fxSale(), fxSale(rate: 1300000)];
+    final RepFxLine t = RepFxLine('USD', 0);
+    for (final Map<String, dynamic> s in sales) {
+      t.addAll(repFxSale(s, rialPerStored: 10)!);
+    }
+    expect(t.fxGain, closeTo(200000000 + 300000000, 1e-3));
+    final List<RepGroup> g = repSalesByType(sales, rialPerStored: 10);
+    expect(g.single.isFx, isTrue);
+    expect(g.single.label, contains('USD'));
+    expect(g.single.amount, closeTo(24000, 1e-6));
+    expect(g.single.profit, closeTo(4000, 1e-6));
+    expect(g.single.fxGain, closeTo(500000000, 1e-3));
+  });
+
+  test('balances: exchangers-only filter and print rows (name first, then amount)', () {
+    final PartyAccount x = PartyAccount('صرافی الف')
+      ..types.add('exchanger')
+      ..addCcy('USD', -500);
+    final PartyAccount a = PartyAccount('علی')..addCcy('IRR', 5000);
+    final RepBalances r = repBalances(<PartyAccount>[x, a]);
+    final RepBalances only = r.exchangersOnly();
+    expect(only.debtors, isEmpty);
+    expect(only.creditors.single.party, 'صرافی الف');
+    expect(only.creditTotal, <String, double>{'USD': 500});
+    String f(String c, double v) => '$v $c';
+    expect(repBalancePrintRows(r, 'debt', f), <List<String>>[<String>['علی', '5000.0 IRR']]);
+    expect(repBalancePrintRows(r, 'credit', f), <List<String>>[<String>['صرافی الف', '500.0 USD']]);
+    expect(repBalancePrintRows(r, 'all', f), <List<String>>[
+      <String>['علی', '5000.0 IRR', 'بدهکار'],
+      <String>['صرافی الف', '500.0 USD', 'بستانکار'],
+    ]);
+  });
+
   test('processing matrix, per-type profit and crack waste', () {
     final RepProc p = RepProc(<Map<String, dynamic>>[
       <String, dynamic>{'op_type': 'crack', 'direction': 'internal', 'pistachio_type': 'اکبری', 'input_kg': 1000, 'output_kg': 880, 'waste_pct': 12.0, 'profit': 500, 'remaining_kg': 380},

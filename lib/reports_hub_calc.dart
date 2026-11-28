@@ -22,11 +22,14 @@ bool repInRange(Object? date, DateTime? from) {
 
 /// یک گروه «دسته / نوع پسته»
 class RepGroup {
-  RepGroup(this.category, this.type);
+  RepGroup(this.category, this.type, {this.ccy = 'IRR'});
   final String category, type;
+  /// v96: ارز فروش؛ غیر از IRR ⇒ amount/cost/extra/profit به همان ارز، و [fxGain] (ریالی، واحد ذخیره) سود/زیان نوسان ارز
+  final String ccy;
   int count = 0;
-  double kg = 0, amount = 0, cost = 0, extra = 0, remainingKg = 0;
-  String get label => category.isEmpty || type.contains(category) ? type : '$category — $type';
+  double kg = 0, amount = 0, cost = 0, extra = 0, remainingKg = 0, fxGain = 0;
+  bool get isFx => ccy != 'IRR';
+  String get label => (category.isEmpty || type.contains(category) ? type : '$category — $type') + (isFx ? ' ($ccy)' : '');
   double get profit => amount - cost - extra;
   double get avgPrice => kg > 0 ? amount / kg : 0;
   double get marginPct => amount > 0 ? profit / amount * 100 : 0;
@@ -54,44 +57,151 @@ List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTim
 
 /// فروش‌ها به تفکیک دسته و نوع پسته (از اقلام فروش): مبلغ فروش، بهای تمام‌شده (فی خرید/فراوری + هزینهٔ جانبی خرید)،
 /// سهم هزینهٔ جانبی فروش و سود و زیان. ورودی = AppDb.sales() (هر فروش با items).
-List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from}) {
+// ---------------- فروش ارزی: سود به ارز خودش + سود/زیان نوسان ارز (v96) ----------------
+
+/// سند فروش ارزی است؟ (ارز غیر ریال با نرخ ثبت‌شده)
+bool repIsFxSale(Map<String, dynamic> s) {
+  final String c = '${s['ccy'] ?? ''}'.trim().toUpperCase();
+  return c.isNotEmpty && c != 'IRR' && _n(s['fx_rate']) > 0;
+}
+
+/// یک قلم فروش ارزی. همهٔ مبالغ ارزی به ارز سند؛ ریالی‌ها به واحد ذخیره.
+/// * درآمد ارزی = وزن × فی ارزی (فی قلم ÷ نرخ فروش، وگرنه total_ccy ÷ وزن خالص)
+/// * بهای ارزی = اگر لات به همان ارز خریده شده: وزن × فی ارزی خرید (+ هزینهٔ جانبی خرید با نرخ خرید)؛
+///   وگرنه بهای ریالی ÷ نرخ همان ارز در روز خرید ([rateOf])، و اگر نبود ÷ نرخ روز فروش
+/// * سود/زیان نوسان ارز = سود ریالی − سود ارزی × نرخ فروش (بخشی از سود ریالی که از تغییر نرخ بین خرید و فروش آمده)
+class RepFxLine {
+  RepFxLine(this.ccy, this.rate);
+  final String ccy;
+  final double rate; // واحد ذخیره به‌ازای یک واحد ارز در روز فروش
+  double revenue = 0, cost = 0, extra = 0; // ارزی
+  double revenueStored = 0, costStored = 0, extraStored = 0; // ریالی (واحد ذخیره)
+  double get profit => revenue - cost - extra;
+  double get profitStored => revenueStored - costStored - extraStored;
+  double? _fx; // جمع‌شده از چند قلم/فروش با نرخ‌های متفاوت
+  double get fxGain => _fx ?? (profitStored - profit * rate);
+
+  /// جمع: نوسان ارز هر بخش با نرخ خودش جمع می‌شود (نه با نرخ این شیء)
+  void addAll(RepFxLine o) {
+    _fx = fxGain + o.fxGain;
+    revenue += o.revenue; cost += o.cost; extra += o.extra;
+    revenueStored += o.revenueStored; costStored += o.costStored; extraStored += o.extraStored;
+  }
+}
+
+RepFxLine repFxItem(Map<String, dynamic> s, Map<String, dynamic> m, {required double rialPerStored, double? Function(String ccy, String iso)? rateOf}) {
+  final String ccy = '${s['ccy']}'.trim().toUpperCase();
+  final double rs = _n(s['fx_rate']) / rialPerStored;
+  final RepFxLine l = RepFxLine(ccy, rs);
+  final double w = _n(m['weight']);
+  final bool itemPrice = m['item_price'] != null && _n(m['item_price']) > 0;
+  final double priceStored = itemPrice ? _n(m['item_price']) : _n(s['price']);
+  final double net = _n(s['net_weight']);
+  l.revenueStored = w * priceStored;
+  l.revenue = (!itemPrice && _n(s['total_ccy']) > 0 && net > 0) ? w * _n(s['total_ccy']) / net : (rs > 0 ? l.revenueStored / rs : 0);
+  final double extraKg = purchaseExtraPerKg(m);
+  l.costStored = w * (_n(m['cost_price']) + extraKg);
+  final bool sameCcyLot = '${m['p_ccy'] ?? ''}'.trim().toUpperCase() == ccy && _n(m['p_price_ccy']) > 0 && _n(m['p_fx_rate']) > 0;
+  if (sameCcyLot) {
+    l.cost = w * _n(m['p_price_ccy']) + w * extraKg / (_n(m['p_fx_rate']) / rialPerStored);
+  } else {
+    final String pd = '${m['purchase_date'] ?? ''}'.trim();
+    final double? rb = (pd.isNotEmpty && rateOf != null) ? rateOf(ccy, pd) : null;
+    final double r = (rb != null && rb > 0) ? rb : rs;
+    l.cost = r > 0 ? l.costStored / r : 0;
+  }
+  l.extraStored = saleExtraShare(s, m);
+  l.extra = rs > 0 ? l.extraStored / rs : 0;
+  return l;
+}
+
+/// کل یک فروش ارزی (null = فروش ریالی)
+RepFxLine? repFxSale(Map<String, dynamic> s, {required double rialPerStored, double? Function(String ccy, String iso)? rateOf}) {
+  if (!repIsFxSale(s)) return null;
+  final RepFxLine t = RepFxLine('${s['ccy']}'.trim().toUpperCase(), _n(s['fx_rate']) / rialPerStored);
+  for (final Object? it in (s['items'] as List?) ?? const <Object?>[]) {
+    if (it is Map) t.addAll(repFxItem(s, Map<String, dynamic>.from(it), rialPerStored: rialPerStored, rateOf: rateOf));
+  }
+  return t;
+}
+
+/// فروش‌ها به تفکیک دسته و نوع پسته (از اقلام فروش): مبلغ فروش، بهای تمام‌شده (فی خرید/فراوری + هزینهٔ جانبی خرید)،
+/// سهم هزینهٔ جانبی فروش و سود و زیان. ورودی = AppDb.sales() (هر فروش با items).
+/// v96: فروش ارزی در گروه جدای همان ارز، با مبالغ به ارز خودش و سود/زیان نوسان ارز (ریالی).
+List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from, double rialPerStored = 10, double? Function(String ccy, String iso)? rateOf}) {
   final Map<String, RepGroup> g = <String, RepGroup>{};
   final Map<String, Set<Object?>> saleIds = <String, Set<Object?>>{};
   for (final Map<String, dynamic> s in sales) {
     if (!repInRange(s['date'], from)) continue;
+    final bool fx = repIsFxSale(s);
+    final String ccy = fx ? '${s['ccy']}'.trim().toUpperCase() : 'IRR';
     for (final Object? it in (s['items'] as List?) ?? const <Object?>[]) {
       if (it is! Map) continue;
       final Map<String, dynamic> m = Map<String, dynamic>.from(it);
       final String c = _catOf(m), t = _typeOf(m);
-      final String k = '$c|$t';
-      final RepGroup r = g.putIfAbsent(k, () => RepGroup(c, t));
+      final String k = '$c|$t|$ccy';
+      final RepGroup r = g.putIfAbsent(k, () => RepGroup(c, t, ccy: ccy));
       final double w = _n(m['weight']);
-      final double price = m['item_price'] != null && _n(m['item_price']) > 0 ? _n(m['item_price']) : _n(s['price']);
       r.kg += w;
-      r.amount += w * price;
-      r.cost += w * (_n(m['cost_price']) + purchaseExtraPerKg(m));
-      r.extra += saleExtraShare(s, m);
+      if (fx) {
+        final RepFxLine l = repFxItem(s, m, rialPerStored: rialPerStored, rateOf: rateOf);
+        r.amount += l.revenue;
+        r.cost += l.cost;
+        r.extra += l.extra;
+        r.fxGain += l.fxGain;
+      } else {
+        final double price = m['item_price'] != null && _n(m['item_price']) > 0 ? _n(m['item_price']) : _n(s['price']);
+        r.amount += w * price;
+        r.cost += w * (_n(m['cost_price']) + purchaseExtraPerKg(m));
+        r.extra += saleExtraShare(s, m);
+      }
       (saleIds[k] ??= <Object?>{}).add(s['id']);
     }
   }
   for (final MapEntry<String, RepGroup> e in g.entries) {
     e.value.count = saleIds[e.key]?.length ?? 0;
   }
-  return g.values.toList()..sort((RepGroup a, RepGroup b) => b.amount.compareTo(a.amount));
+  // اول ریالی‌ها (به ترتیب مبلغ)، بعد هر ارز
+  return g.values.toList()..sort((RepGroup a, RepGroup b) => a.ccy != b.ccy ? (a.ccy == 'IRR' ? -1 : (b.ccy == 'IRR' ? 1 : a.ccy.compareTo(b.ccy))) : b.amount.compareTo(a.amount));
 }
 
 // ---------------- بدهکاران و بستانکاران (به ارز خودشان) ----------------
 
 class RepBalance {
-  const RepBalance(this.party, this.ccy, this.amount);
+  const RepBalance(this.party, this.ccy, this.amount, {this.exchanger = false});
   final String party, ccy; // 'IRR' = ریالی (واحد ذخیره)
   final double amount; // همیشه مثبت
+  final bool exchanger; // v96: طرف‌حساب صراف است
 }
 
 class RepBalances {
   final List<RepBalance> debtors = <RepBalance>[]; // به ما بدهکارند
   final List<RepBalance> creditors = <RepBalance>[]; // ما بدهکاریم (طلبکارند)
   final Map<String, double> debtTotal = <String, double>{}, creditTotal = <String, double>{};
+
+  void _add(RepBalance b, {required bool debt}) {
+    (debt ? debtors : creditors).add(b);
+    final Map<String, double> t = debt ? debtTotal : creditTotal;
+    t[b.ccy] = (t[b.ccy] ?? 0) + b.amount;
+  }
+
+  void _sort() {
+    int cmp(RepBalance x, RepBalance y) => x.ccy == y.ccy ? y.amount.compareTo(x.amount) : (x.ccy == 'IRR' ? -1 : (y.ccy == 'IRR' ? 1 : x.ccy.compareTo(y.ccy)));
+    debtors.sort(cmp);
+    creditors.sort(cmp);
+  }
+
+  /// v96: فقط صرافان (جمع‌ها هم دوباره حساب می‌شوند)
+  RepBalances exchangersOnly() {
+    final RepBalances r = RepBalances();
+    for (final RepBalance b in debtors) {
+      if (b.exchanger) r._add(b, debt: true);
+    }
+    for (final RepBalance b in creditors) {
+      if (b.exchanger) r._add(b, debt: false);
+    }
+    return r;
+  }
 }
 
 /// هر طرف‌حساب برای هر ارزی که مانده دارد یک ردیف (می‌تواند در یک ارز بدهکار و در ارز دیگر بستانکار باشد).
@@ -99,21 +209,21 @@ RepBalances repBalances(List<PartyAccount> parties) {
   final RepBalances r = RepBalances();
   for (final PartyAccount a in parties) {
     for (final MapEntry<String, double> e in a.openByCcy.entries) {
-      final RepBalance b = RepBalance(a.name, e.key, e.value.abs());
-      if (e.value > 0) {
-        r.debtors.add(b);
-        r.debtTotal[e.key] = (r.debtTotal[e.key] ?? 0) + b.amount;
-      } else {
-        r.creditors.add(b);
-        r.creditTotal[e.key] = (r.creditTotal[e.key] ?? 0) + b.amount;
-      }
+      r._add(RepBalance(a.name, e.key, e.value.abs(), exchanger: a.isExchanger), debt: e.value > 0);
     }
   }
-  int cmp(RepBalance x, RepBalance y) => x.ccy == y.ccy ? y.amount.compareTo(x.amount) : (x.ccy == 'IRR' ? -1 : (y.ccy == 'IRR' ? 1 : x.ccy.compareTo(y.ccy)));
-  r.debtors.sort(cmp);
-  r.creditors.sort(cmp);
+  r._sort();
   return r;
 }
+
+/// v96: ردیف‌های چاپ بدهکار/بستانکار — اول نام، بعد مبلغ (و در حالت «همه» نوع مانده).
+/// [side] = all | debt | credit
+List<List<String>> repBalancePrintRows(RepBalances r, String side, String Function(String ccy, double v) fmt) => <List<String>>[
+      if (side != 'credit')
+        for (final RepBalance b in r.debtors) <String>[b.party, fmt(b.ccy, b.amount), if (side == 'all') 'بدهکار'],
+      if (side != 'debt')
+        for (final RepBalance b in r.creditors) <String>[b.party, fmt(b.ccy, b.amount), if (side == 'all') 'بستانکار'],
+    ];
 
 // ---------------- فراوری (پاسخ سرور reports.processing_ops) ----------------
 

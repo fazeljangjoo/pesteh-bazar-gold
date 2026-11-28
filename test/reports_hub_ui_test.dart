@@ -27,6 +27,12 @@ final List<Map<String, dynamic>> _sales = <Map<String, dynamic>>[
       <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'weight': 40, 'cost_price': 160000, 'p_net_weight': 300},
     ],
   },
+  <String, dynamic>{ // v96: فروش ارزی
+    'id': 2, 'date': '2026-11-06', 'ccy': 'USD', 'fx_rate': 1200000, 'price': 1440000, 'net_weight': 100, 'total_ccy': 1200, 'labor_cost': 0, 'transport_cost': 0,
+    'items': <Map<String, dynamic>>[
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'weight': 100, 'cost_price': 1000000, 'p_net_weight': 100, 'p_ccy': 'USD', 'p_price_ccy': 10, 'p_fx_rate': 1000000},
+    ],
+  },
 ];
 
 RepProc _proc() => RepProc(<Map<String, dynamic>>[
@@ -73,10 +79,24 @@ void main() {
     testWidgets('sales tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(sales: _sales), size: s);
       expect(find.text('فروش‌ها به تفکیک پسته با سود و زیان'), findsOneWidget);
+      expect(find.text('سود/زیان نوسان ارز'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('فروش‌های USD (به ارز خودش)'), 300, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('فروش‌های USD (به ارز خودش)'), findsOneWidget);
     });
     testWidgets('balances tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(balances: _balances()), size: s);
       expect(find.text('علی'), findsWidgets);
+      await t.tap(find.text('فقط بستانکاران'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('بدهکاران (به ما بدهکارند)'), findsNothing);
+      expect(find.text('بستانکاران (ما بدهکاریم)'), findsOneWidget);
+      await t.tap(find.text('فقط صرافان'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('رضا'), findsNothing);
     });
   }
 }

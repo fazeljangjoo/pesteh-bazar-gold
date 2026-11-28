@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 
 import 'charts.dart';
 import 'db.dart';
+import 'fx_doc_field.dart' show kFxRialPerStoredUnit;
 import 'fx_profit.dart' show FxProfitBlock, FxRateBook;
+import 'reports_hub_calc.dart' show RepFxLine, repFxSale;
 import 'live_query.dart';
 import 'offline_docs.dart';
 import 'license_service.dart';
@@ -290,6 +292,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             var usdMissing = 0; // فروش‌هایی که سود دلاری‌شان قابل محاسبه نیست
             final Map<String, double> byType = {}; // "دسته - نوع" -> سود
             final rows = <Widget>[];
+            final Map<String, RepFxLine> fxByCcy = <String, RepFxLine>{}; // v96: فروش‌های ارزی به ارز خودشان
             for (final sale in list) {
               final items = sale['items'] as List;
               final sdIso = '${sale['date']}';
@@ -328,6 +331,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
               totalRevenue += revenue;
               totalCost += cost;
               final usd = fx ? saleUsd(sale) : null;
+              // v96: سند فروش ارزی ⇒ مبالغ به ارز خودش + سود/زیان نوسان ارز
+              final RepFxLine? fxDoc = repFxSale(Map<String, dynamic>.from(sale), rialPerStored: kFxRialPerStoredUnit, rateOf: _book?.rateOf);
+              if (fxDoc != null) (fxByCcy[fxDoc.ccy] ??= RepFxLine(fxDoc.ccy, 0)).addAll(fxDoc);
               if (fx) {
                 if (usd == null) {
                   usdMissing++;
@@ -356,7 +362,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       infoRow('بهای خرید و هزینه‌ها', '${Fmt.money(cost)}'),
                       if (saleExtraCosts(sale) > 0)
                         infoRow('هزینه‌های ثبت‌شده در فروش (کارگر / حمل‌ونقل)', '${Fmt.money(saleExtraCosts(sale))}'),
-                      infoRow('سود / زیان', '${Fmt.money(profit)}'),
+                      infoRow(fxDoc != null ? 'سود / زیان (معادل ریالی)' : 'سود / زیان', '${Fmt.money(profit)}'),
+                      if (fxDoc != null) ...[
+                        const Divider(),
+                        infoRow('مبلغ فروش (${fxDoc.ccy})', faCcy(fxDoc.ccy, fxDoc.revenue)),
+                        infoRow('بهای خرید و هزینه‌ها (${fxDoc.ccy})', faCcy(fxDoc.ccy, fxDoc.cost + fxDoc.extra)),
+                        infoRow('سود / زیان (${fxDoc.ccy})', faCcy(fxDoc.ccy, fxDoc.profit), valueColor: fxDoc.profit >= 0 ? kGainColor : kLossColor),
+                        infoRow('سود / زیان نوسان ارز', Fmt.money(fxDoc.fxGain), valueColor: fxDoc.fxGain >= 0 ? kGainColor : kLossColor),
+                      ],
                       if (fx && usd != null) ...[
                         infoRow('مبلغ فروش (دلار)', faUsd(usd.revenue)),
                         infoRow('بهای خرید و هزینه‌ها (دلار)', faUsd(usd.cost)),
@@ -501,6 +514,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         infoRow('مجموع زیان اجناس زیان‌ده', '${Fmt.money(-totalLoss)}', valueColor: kLossColor),
                       infoRow(totalProfit >= 0 ? 'خالص سود' : 'خالص زیان', '${Fmt.money(totalProfit.abs())}',
                           valueColor: totalProfit >= 0 ? kGainColor : kLossColor),
+                      // v96: فروش‌های ارزی به ارز خودشان و سود/زیان نوسان ارز
+                      for (final RepFxLine l in fxByCcy.values) ...[
+                        const Divider(),
+                        infoRow('فروش‌های ${l.ccy}', faCcy(l.ccy, l.revenue)),
+                        infoRow('سود / زیان فروش‌های ${l.ccy} (به ارز خودش)', faCcy(l.ccy, l.profit), valueColor: l.profit >= 0 ? kGainColor : kLossColor),
+                        infoRow('سود / زیان نوسان ارز (${l.ccy})', Fmt.money(l.fxGain), valueColor: l.fxGain >= 0 ? kGainColor : kLossColor),
+                      ],
                       if (fx) ...[
                         const Divider(),
                         infoRow('مجموع فروش (دلار)', faUsd(usdRevenue)),
