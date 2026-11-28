@@ -399,7 +399,10 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
       );
 
   // ---------------- جدول‌های فشرده ----------------
+  // v96: کلید جدا برای اسکرول افقی؛ وگرنه با کلید ExpansionTile یکی می‌شد (باز/بسته = bool، اسکرول = double)
+  // و با بستن و باز کردن ردیف خطای نوع می‌داد و صفحه خاکستری می‌شد.
   Widget _scrollTable(List<DataColumn> columns, List<DataRow> rows, {double minWidth = 560}) => SingleChildScrollView(
+        key: const PageStorageKey<String>('hscroll'),
         scrollDirection: Axis.horizontal,
         child: ConstrainedBox(
           constraints: BoxConstraints(minWidth: minWidth),

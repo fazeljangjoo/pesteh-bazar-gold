@@ -426,6 +426,7 @@ class _CrackProfitScreenState extends State<CrackProfitScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                   child: SingleChildScrollView(
+                    key: const PageStorageKey<String>('hscroll'), // v96: کلید جدا از ExpansionTile (خطای bool/double)
                     scrollDirection: Axis.horizontal,
                     child: Row(children: <Widget>[
                       _chip('امروز', _days == 0, () {
