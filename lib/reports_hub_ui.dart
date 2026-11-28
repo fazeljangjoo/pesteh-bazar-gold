@@ -129,6 +129,20 @@ class _Stat extends StatelessWidget {
       );
 }
 
+/// v96: «به تفکیک نوع پسته / به تفکیک طرف‌حساب»
+Widget _byToggle(bool byParty, String partyLabel, ValueChanged<bool> on) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SegmentedButton<bool>(
+        showSelectedIcon: false,
+        segments: <ButtonSegment<bool>>[
+          const ButtonSegment<bool>(value: false, label: Text('به تفکیک نوع پسته')),
+          ButtonSegment<bool>(value: true, label: Text('به تفکیک $partyLabel')),
+        ],
+        selected: <bool>{byParty},
+        onSelectionChanged: (Set<bool> v) => on(v.first),
+      ),
+    );
+
 Widget _stats(List<_Stat> s) => Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final _Stat m in s) SizedBox(width: 180, child: m)]);
 
 /// جدول ساده با اسکرول افقی
@@ -446,6 +460,7 @@ class _PurchasesTab extends StatefulWidget {
 }
 
 class _PurchasesTabState extends State<_PurchasesTab> {
+  bool _byParty = false; // v96
   late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : AppDb.I.purchases();
 
   @override
@@ -456,26 +471,28 @@ class _PurchasesTabState extends State<_PurchasesTab> {
           return ValueListenableBuilder<int?>(
             valueListenable: _period,
             builder: (BuildContext c, int? _, Widget? __) {
-              final List<RepGroup> g = repPurchasesByType(s.data!, from: _from);
+              final List<RepGroup> g = repPurchasesByType(s.data!, from: _from, byParty: _byParty);
               final bool m = _canMoney;
               final double kg = g.fold<double>(0, (double a, RepGroup x) => a + x.kg);
               final double amt = g.fold<double>(0, (double a, RepGroup x) => a + x.amount);
               final double rem = g.fold<double>(0, (double a, RepGroup x) => a + x.remainingKg);
               final int cnt = g.fold<int>(0, (int a, RepGroup x) => a + x.count);
-              final List<String> headers = <String>['نوع پسته', 'تعداد خرید', 'وزن خالص', if (m) 'مبلغ', if (m) 'میانگین فی', 'مانده در انبار', 'سهم وزنی'];
+              final String by = _byParty ? 'فروشنده' : 'نوع پسته';
+              final List<String> headers = <String>[by, _byParty ? 'نوع‌های پسته' : 'فروشنده‌ها', 'تعداد خرید', 'وزن خالص', if (m) 'مبلغ', if (m) 'میانگین فی', 'مانده در انبار', 'سهم وزنی'];
               final List<List<String>> rows = <List<String>>[
                 for (final RepGroup x in g)
-                  <String>[x.label, faNum(x.count, dec: 0), _kg(x.kg), if (m) _money(x.amount), if (m) _money(x.avgPrice), _kg(x.remainingKg), _pct(kg > 0 ? x.kg / kg * 100 : 0)],
+                  <String>[x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg), if (m) _money(x.amount), if (m) _money(x.avgPrice), _kg(x.remainingKg), _pct(kg > 0 ? x.kg / kg * 100 : 0)],
               ];
               return RefreshIndicator(
                 onRefresh: () async => setState(() => _f = AppDb.I.purchases()),
                 child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-                  _head('خریدها به تفکیک نوع پسته', () => _print(context, title: 'گزارش خریدها به تفکیک نوع پسته', headers: headers, rows: rows, kv: <List<String>>[
+                  _head('خریدها به تفکیک $by', () => _print(context, title: 'گزارش خریدها به تفکیک $by', headers: headers, rows: rows, kv: <List<String>>[
                         <String>['تعداد خرید', faNum(cnt, dec: 0)],
                         <String>['وزن کل', _kg(kg)],
                         if (m) <String>['مبلغ کل', _money(amt)],
                         <String>['مانده در انبار', _kg(rem)],
                       ])),
+                  _byToggle(_byParty, 'فروشنده', (bool v) => setState(() => _byParty = v)),
                   _stats(<_Stat>[
                     _Stat(label: 'تعداد خرید', value: faNum(cnt, dec: 0)),
                     _Stat(label: 'وزن کل', value: _kg(kg)),
@@ -509,7 +526,7 @@ class _PurchasesTabState extends State<_PurchasesTab> {
                         ),
                       ),
                     const SizedBox(height: 12),
-                    Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{1, 2, 3, 4, 5, 6}))),
+                    Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{2, 3, 4, 5, 6, 7}))),
                   ],
                 ])),
               );
@@ -541,6 +558,7 @@ Future<FxRateBook?> _rateBook() async {
 }
 
 class _SalesTabState extends State<_SalesTab> {
+  bool _byParty = false; // v96
   late Future<(List<Map<String, dynamic>>, FxRateBook?)> _f = _load();
 
   Future<(List<Map<String, dynamic>>, FxRateBook?)> _load() async =>
@@ -564,7 +582,7 @@ class _SalesTabState extends State<_SalesTab> {
             valueListenable: _period,
             builder: (BuildContext c, int? _, Widget? __) {
               final FxRateBook? book = s.data!.$2;
-              final List<RepGroup> all = repSalesByType(s.data!.$1, from: _from, rialPerStored: _rps, rateOf: book?.rateOf);
+              final List<RepGroup> all = repSalesByType(s.data!.$1, from: _from, rialPerStored: _rps, rateOf: book?.rateOf, byParty: _byParty);
               final List<RepGroup> g = all.where((RepGroup x) => !x.isFx).toList();
               final Map<String, List<RepGroup>> fx = <String, List<RepGroup>>{};
               for (final RepGroup x in all.where((RepGroup x) => x.isFx)) {
@@ -577,11 +595,12 @@ class _SalesTabState extends State<_SalesTab> {
               final double fxGain = all.fold<double>(0, (double a, RepGroup x) => a + x.fxGain);
               String cc(String ccy, double v) => faCcy(ccy, v, dec: 2);
               double sumOf(List<RepGroup> l, double Function(RepGroup) f) => l.fold<double>(0, (double a, RepGroup x) => a + f(x));
-              final List<String> headers = <String>['نوع پسته', 'تعداد فروش', 'وزن', if (m) 'مبلغ فروش', if (m) 'میانگین فی', if (m) 'بهای تمام‌شده', if (m) 'هزینهٔ جانبی', if (m) 'سود و زیان', if (m) 'حاشیه سود'];
+              final String by = _byParty ? 'خریدار' : 'نوع پسته';
+              final List<String> headers = <String>[by, _byParty ? 'نوع‌های پسته' : 'خریدارها', 'تعداد فروش', 'وزن', if (m) 'مبلغ فروش', if (m) 'میانگین فی', if (m) 'بهای تمام‌شده', if (m) 'هزینهٔ جانبی', if (m) 'سود و زیان', if (m) 'حاشیه سود'];
               final List<List<String>> rows = <List<String>>[
                 for (final RepGroup x in g)
                   <String>[
-                    x.label, faNum(x.count, dec: 0), _kg(x.kg),
+                    x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg),
                     if (m) _money(x.amount), if (m) _money(x.avgPrice), if (m) _money(x.cost), if (m) _money(x.extra), if (m) _money(x.profit), if (m) _pct(x.marginPct),
                   ],
               ];
@@ -590,13 +609,13 @@ class _SalesTabState extends State<_SalesTab> {
               List<List<String>> fxRows(List<RepGroup> l) => <List<String>>[
                     for (final RepGroup x in l)
                       <String>[
-                        x.label, faNum(x.count, dec: 0), _kg(x.kg),
+                        x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg),
                         if (m) cc(x.ccy, x.amount), if (m) cc(x.ccy, x.avgPrice), if (m) cc(x.ccy, x.cost), if (m) cc(x.ccy, x.extra), if (m) cc(x.ccy, x.profit), if (m) _pct(x.marginPct),
                         if (m) _money(x.fxGain),
                       ],
                   ];
               void printAll() => _print(context,
-                  title: 'گزارش فروش‌ها به تفکیک پسته',
+                  title: 'گزارش فروش‌ها به تفکیک $by',
                   kv: <List<String>>[
                     <String>['وزن فروش', _kg(kg)],
                     if (m && g.isNotEmpty) <String>['فروش ریالی', _money(amt)],
@@ -616,8 +635,9 @@ class _SalesTabState extends State<_SalesTab> {
               return RefreshIndicator(
                 onRefresh: () async => setState(() => _f = _load()),
                 child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-                  _head('فروش‌ها به تفکیک پسته با سود و زیان', printAll,
+                  _head('فروش‌ها به تفکیک $by با سود و زیان', printAll,
                       subtitle: fx.isEmpty ? null : 'فروش‌های ارزی جدا و به ارز خودشان؛ سود/زیان نوسان ارز = سودی که از تغییر نرخ بین خرید و فروش آمده'),
+                  _byToggle(_byParty, 'خریدار', (bool v) => setState(() => _byParty = v)),
                   _stats(<_Stat>[
                     _Stat(label: 'وزن فروش', value: _kg(kg)),
                     if (m && g.isNotEmpty) _Stat(label: 'فروش ریالی', value: _money(amt)),
@@ -656,7 +676,7 @@ class _SalesTabState extends State<_SalesTab> {
                           child: Padding(
                               padding: const EdgeInsets.all(8),
                               child: _table(headers, rows,
-                                  numeric: const <int>{1, 2, 3, 4, 5, 6, 7, 8}, rowColors: m ? <Color?>[for (final RepGroup x in g) _plColor(x.profit)] : null))),
+                                  numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9}, rowColors: m ? <Color?>[for (final RepGroup x in g) _plColor(x.profit)] : null))),
                     ],
                     for (final MapEntry<String, List<RepGroup>> e in fx.entries) ...<Widget>[
                       const SizedBox(height: 12),
@@ -676,7 +696,7 @@ class _SalesTabState extends State<_SalesTab> {
                       Card(
                           child: Padding(
                               padding: const EdgeInsets.all(8),
-                              child: _table(m ? fxHeaders : headers, fxRows(e.value), numeric: const <int>{1, 2, 3, 4, 5, 6, 7, 8, 9}))),
+                              child: _table(m ? fxHeaders : headers, fxRows(e.value), numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9, 10}))),
                     ],
                     if (m)
                       const Padding(

@@ -75,10 +75,14 @@ void main() {
     testWidgets('purchases tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(purchases: _purchases), size: s);
       expect(find.text('خریدها به تفکیک نوع پسته'), findsOneWidget);
+      await t.tap(find.text('به تفکیک فروشنده'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('خریدها به تفکیک فروشنده'), findsOneWidget);
     });
     testWidgets('sales tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(sales: _sales), size: s);
-      expect(find.text('فروش‌ها به تفکیک پسته با سود و زیان'), findsOneWidget);
+      expect(find.text('فروش‌ها به تفکیک نوع پسته با سود و زیان'), findsOneWidget);
       expect(find.text('سود/زیان نوسان ارز'), findsOneWidget);
       await t.scrollUntilVisible(find.text('فروش‌های USD (به ارز خودش)'), 300, scrollable: find.byType(Scrollable).first);
       await t.pumpAndSettle();

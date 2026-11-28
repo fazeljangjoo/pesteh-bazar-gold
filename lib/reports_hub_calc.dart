@@ -2,7 +2,7 @@
 // مبالغ ریالی به واحد ذخیره (برای نمایش: Fmt.money)؛ مانده‌های ارزی به همان ارز.
 
 import 'ledger.dart' show PartyAccount;
-import 'utils.dart' show purchaseExtraPerKg, saleExtraShare;
+import 'utils.dart' show faNum, purchaseExtraPerKg, saleExtraShare;
 
 double _n(Object? v) => v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
 
@@ -33,19 +33,37 @@ class RepGroup {
   double get profit => amount - cost - extra;
   double get avgPrice => kg > 0 ? amount / kg : 0;
   double get marginPct => amount > 0 ? profit / amount * 100 : 0;
+
+  /// v96: طرف‌حساب‌های این گروه (فروشنده یا خریدار) با وزن هر کدام
+  final Map<String, double> parties = <String, double>{};
+  void addParty(Object? name, double kg) {
+    final String n = '${name ?? ''}'.trim().isEmpty ? 'بدون نام' : '$name'.trim();
+    parties[n] = (parties[n] ?? 0) + kg;
+  }
+
+  /// نام طرف‌حساب‌ها، پرحجم‌تر اول؛ بیش از [max] ⇒ «و N نفر دیگر»
+  String partyNames({int max = 3}) {
+    final List<String> l = (parties.entries.toList()..sort((MapEntry<String, double> a, MapEntry<String, double> b) => b.value.compareTo(a.value))).map((MapEntry<String, double> e) => e.key).toList();
+    if (l.length <= max) return l.join('، ');
+    return '${l.take(max).join('، ')} و ${faNum(l.length - max, dec: 0)} نفر دیگر';
+  }
 }
+
+String _partyKey(Object? v) => '${v ?? ''}'.trim().isEmpty ? 'بدون نام' : '$v'.trim();
 
 String _typeOf(Map<String, dynamic> m) => '${m['type_name'] ?? ''}'.trim().isEmpty ? 'نامشخص' : '${m['type_name']}'.trim();
 String _catOf(Map<String, dynamic> m) => '${m['category_name'] ?? ''}'.trim();
 
 /// خریدها به تفکیک دسته و نوع (فقط خرید واقعی؛ ورودی همان AppDb.purchases() که مخلوط را ندارد)
-List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTime? from}) {
+/// v96: [byParty] = به تفکیک فروشنده (به‌جای نوع پسته)
+List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTime? from, bool byParty = false}) {
   final Map<String, RepGroup> g = <String, RepGroup>{};
   for (final Map<String, dynamic> p in purchases) {
     if (_n(p['is_mix']) != 0 || !repInRange(p['date'], from)) continue;
-    final String c = _catOf(p), t = _typeOf(p);
+    final String c = byParty ? '' : _catOf(p), t = byParty ? _partyKey(p['seller']) : _typeOf(p);
     final RepGroup r = g.putIfAbsent('$c|$t', () => RepGroup(c, t));
     final double kg = _n(p['net_weight']);
+    r.addParty(byParty ? _typeOf(p) : p['seller'], kg); // نوع: فروشنده‌ها؛ طرف‌حساب: نوع‌های پسته
     r.count++;
     r.kg += kg;
     r.amount += kg * _n(p['price']);
@@ -128,7 +146,7 @@ RepFxLine? repFxSale(Map<String, dynamic> s, {required double rialPerStored, dou
 /// فروش‌ها به تفکیک دسته و نوع پسته (از اقلام فروش): مبلغ فروش، بهای تمام‌شده (فی خرید/فراوری + هزینهٔ جانبی خرید)،
 /// سهم هزینهٔ جانبی فروش و سود و زیان. ورودی = AppDb.sales() (هر فروش با items).
 /// v96: فروش ارزی در گروه جدای همان ارز، با مبالغ به ارز خودش و سود/زیان نوسان ارز (ریالی).
-List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from, double rialPerStored = 10, double? Function(String ccy, String iso)? rateOf}) {
+List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from, double rialPerStored = 10, double? Function(String ccy, String iso)? rateOf, bool byParty = false}) {
   final Map<String, RepGroup> g = <String, RepGroup>{};
   final Map<String, Set<Object?>> saleIds = <String, Set<Object?>>{};
   for (final Map<String, dynamic> s in sales) {
@@ -138,11 +156,12 @@ List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from,
     for (final Object? it in (s['items'] as List?) ?? const <Object?>[]) {
       if (it is! Map) continue;
       final Map<String, dynamic> m = Map<String, dynamic>.from(it);
-      final String c = _catOf(m), t = _typeOf(m);
+      final String c = byParty ? '' : _catOf(m), t = byParty ? _partyKey(s['buyer']) : _typeOf(m);
       final String k = '$c|$t|$ccy';
       final RepGroup r = g.putIfAbsent(k, () => RepGroup(c, t, ccy: ccy));
       final double w = _n(m['weight']);
       r.kg += w;
+      r.addParty(byParty ? _typeOf(m) : s['buyer'], w); // نوع: خریدارها؛ طرف‌حساب: نوع‌های پسته
       if (fx) {
         final RepFxLine l = repFxItem(s, m, rialPerStored: rialPerStored, rateOf: rateOf);
         r.amount += l.revenue;

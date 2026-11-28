@@ -102,6 +102,36 @@ void main() {
     expect(g.single.fxGain, closeTo(500000000, 1e-3));
   });
 
+  test('purchases and sales by party, and party names per type', () {
+    final List<Map<String, dynamic>> p = <Map<String, dynamic>>[
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'seller': 'حسن', 'net_weight': 100, 'price': 10, 'date': '2026-11-01', 'is_mix': 0},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'seller': 'علی', 'net_weight': 300, 'price': 10, 'date': '2026-11-01', 'is_mix': 0},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'seller': 'علی', 'net_weight': 50, 'price': 10, 'date': '2026-11-01', 'is_mix': 0},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'seller': null, 'net_weight': 10, 'price': 10, 'date': '2026-11-01', 'is_mix': 0},
+    ];
+    final RepGroup ak = repPurchasesByType(p).firstWhere((RepGroup x) => x.type == 'اکبری');
+    expect(ak.partyNames(), 'علی، حسن'); // پرحجم‌تر اول
+    final List<RepGroup> bp = repPurchasesByType(p, byParty: true);
+    expect(bp.map((RepGroup x) => x.type), <String>['علی', 'حسن', 'بدون نام']);
+    expect(bp.first.kg, 350);
+    expect(bp.first.partyNames(), 'اکبری، فندقی'); // نوع‌های خریده‌شده از او
+    final RepGroup many = RepGroup('', 'x');
+    for (final String n in <String>['a', 'b', 'c', 'd', 'e']) {
+      many.addParty(n, 1);
+    }
+    expect(many.partyNames(), allOf(startsWith('a، b، c و '), endsWith('نفر دیگر')));
+
+    final List<Map<String, dynamic>> s = <Map<String, dynamic>>[
+      <String, dynamic>{'id': 1, 'date': '2026-11-05', 'buyer': 'رضا', 'price': 20, 'net_weight': 10, 'items': <Map<String, dynamic>>[<String, dynamic>{'type_name': 'اکبری', 'weight': 10, 'cost_price': 10}]},
+      <String, dynamic>{'id': 2, 'date': '2026-11-06', 'buyer': 'رضا', 'price': 30, 'net_weight': 5, 'items': <Map<String, dynamic>>[<String, dynamic>{'type_name': 'فندقی', 'weight': 5, 'cost_price': 10}]},
+    ];
+    final List<RepGroup> sp = repSalesByType(s, byParty: true);
+    expect(sp.single.type, 'رضا');
+    expect(sp.single.count, 2);
+    expect(sp.single.amount, 10 * 20 + 5 * 30);
+    expect(repSalesByType(s).first.partyNames(), 'رضا');
+  });
+
   test('balances: exchangers-only filter and print rows (name first, then amount)', () {
     final PartyAccount x = PartyAccount('صرافی الف')
       ..types.add('exchanger')
