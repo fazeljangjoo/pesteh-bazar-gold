@@ -13,8 +13,8 @@ import 'pdf_service.dart';
 import 'perms.dart';
 import 'reports_hub_calc.dart';
 import 'utils.dart' show faNum, faCcy, jalaliDateFromDt;
-import 'warehouse_ui.dart' show StockApi, StockApiException;
-import 'widgets.dart' show snack;
+import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup;
+import 'widgets.dart' show pickDate, snack;
 
 // v96 — بخش «گزارشات» (زیر خانه): گزارش جامع فراوری، خریدها، فروش‌ها با سود و زیان، بدهکاران و بستانکاران.
 // همه قابل چاپ (PDF) با نمودار. فراوری از سرور (reports.processing_ops)؛ بقیه از دادهٔ همین دستگاه (آفلاین).
@@ -32,10 +32,32 @@ String _date(Object? iso) {
 
 const Color _cGreen = Color(0xFF4F7A28), _cGold = Color(0xFFB08D3C), _cRed = Color(0xFFC0392B), _cBlue = Color(0xFF2F6690);
 
-/// بازهٔ گزارش (روز؛ null = همه)
-final ValueNotifier<int?> _period = ValueNotifier<int?>(null);
-DateTime? get _from => _period.value == null ? null : DateTime.now().subtract(Duration(days: _period.value!));
-String get _periodLabel => switch (_period.value) { 30 => '۳۰ روز اخیر', 90 => '۳ ماه اخیر', 365 => 'یک سال اخیر', _ => 'همهٔ دوره‌ها' };
+/// بازهٔ گزارش: [days] روز اخیر، یا v96: بازهٔ دلخواه [from]..[to] (شامل)؛ همه null = همهٔ دوره‌ها
+class _Rng {
+  const _Rng({this.days, this.from, this.to});
+  final int? days;
+  final DateTime? from, to;
+}
+
+final ValueNotifier<_Rng> _period = ValueNotifier<_Rng>(const _Rng());
+DateTime? get _from => _period.value.days != null ? DateTime.now().subtract(Duration(days: _period.value.days!)) : _period.value.from;
+DateTime? get _to => _period.value.days != null ? null : _period.value.to;
+String _isoD(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+String get _periodLabel {
+  final _Rng r = _period.value;
+  if (r.days != null) return switch (r.days) { 30 => '۳۰ روز اخیر', 90 => '۳ ماه اخیر', 365 => 'یک سال اخیر', _ => '${faNum(r.days!, dec: 0)} روز اخیر' };
+  if (r.from == null && r.to == null) return 'همهٔ دوره‌ها';
+  return 'از ${r.from == null ? 'ابتدا' : jalaliDateFromDt(r.from!)} تا ${r.to == null ? 'امروز' : jalaliDateFromDt(r.to!)}';
+}
+
+/// v96: انتخاب بازهٔ دلخواه با تقویم شمسی
+Future<void> _pickRange(BuildContext context) async {
+  final DateTime? f = await pickDate(context, initial: _from ?? DateTime.now().subtract(const Duration(days: 30)));
+  if (f == null || !context.mounted) return;
+  final DateTime? t = await pickDate(context, initial: _to ?? DateTime.now(), firstDate: f);
+  if (t == null) return;
+  _period.value = _Rng(from: f, to: t);
+}
 
 Future<void> _print(BuildContext context, {required String title, required List<String> headers, required List<List<String>> rows, List<List<String>> kv = const <List<String>>[]}) async {
   try {
@@ -56,6 +78,7 @@ class ReportsHubScreen extends StatelessWidget {
       ('فراوری', Icons.precision_manufacturing_outlined, const _ProcTab()),
       ('خریدها', Icons.shopping_cart_outlined, const _PurchasesTab()),
       ('فروش‌ها', Icons.sell_outlined, const _SalesTab()),
+      ('کوت‌ریزی / جداسازی', Icons.blender_outlined, const _KoutSepTab()), // v96
       if (_canMoney) ('بدهکار / بستانکار', Icons.account_balance_wallet_outlined, const _BalancesTab()),
     ];
     return DefaultTabController(
@@ -64,17 +87,24 @@ class ReportsHubScreen extends StatelessWidget {
         appBar: AppBar(
           title: const Text('گزارشات'),
           actions: <Widget>[
-            ValueListenableBuilder<int?>(
+            ValueListenableBuilder<_Rng>(
               valueListenable: _period,
-              builder: (BuildContext c, int? v, Widget? _) => PopupMenuButton<int>(
+              builder: (BuildContext c, _Rng v, Widget? _) => PopupMenuButton<int>(
                 tooltip: 'بازهٔ گزارش',
-                initialValue: v ?? 0,
-                onSelected: (int x) => _period.value = x == 0 ? null : x,
+                onSelected: (int x) {
+                  if (x == -1) {
+                    _pickRange(c);
+                  } else {
+                    _period.value = x == 0 ? const _Rng() : _Rng(days: x);
+                  }
+                },
                 itemBuilder: (_) => const <PopupMenuEntry<int>>[
                   PopupMenuItem<int>(value: 30, child: Text('۳۰ روز اخیر')),
                   PopupMenuItem<int>(value: 90, child: Text('۳ ماه اخیر')),
                   PopupMenuItem<int>(value: 365, child: Text('یک سال اخیر')),
                   PopupMenuItem<int>(value: 0, child: Text('همهٔ دوره‌ها')),
+                  PopupMenuDivider(),
+                  PopupMenuItem<int>(value: -1, child: Text('بازهٔ دلخواه (از تاریخ … تا تاریخ …)')),
                 ],
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -93,8 +123,8 @@ class ReportsHubScreen extends StatelessWidget {
 
 /// فقط آزمون: یک تب با دادهٔ آماده (بدون سرور و دیتابیس)
 @visibleForTesting
-Widget reportsTabForTest({RepProc? proc, List<Map<String, dynamic>>? purchases, List<Map<String, dynamic>>? sales, RepBalances? balances}) =>
-    proc != null ? _ProcTab(initial: proc) : (purchases != null ? _PurchasesTab(rows: purchases) : (sales != null ? _SalesTab(rows: sales) : _BalancesTab(data: balances)));
+Widget reportsTabForTest({RepProc? proc, List<Map<String, dynamic>>? purchases, List<Map<String, dynamic>>? sales, RepBalances? balances, List<RepKout>? kouts, List<RepSep>? seps}) =>
+    (kouts != null || seps != null) ? _KoutSepTab(kouts: kouts, seps: seps) : proc != null ? _ProcTab(initial: proc) : (purchases != null ? _PurchasesTab(rows: purchases) : (sales != null ? _SalesTab(rows: sales) : _BalancesTab(data: balances)));
 
 Widget _wide(Widget child) => Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1100), child: child));
 
@@ -141,6 +171,61 @@ Widget _byToggle(bool byParty, String partyLabel, ValueChanged<bool> on) => Padd
         selected: <bool>{byParty},
         onSelectionChanged: (Set<bool> v) => on(v.first),
       ),
+    );
+
+/// v96: فیلتر نام طرف‌حساب (جست‌وجو در نام‌ها) — «همه» با پاک کردن
+class _PartyFilter extends StatelessWidget {
+  const _PartyFilter({required this.names, required this.value, required this.label, required this.onChanged});
+  final List<String> names;
+  final String? value;
+  final String label;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: <Widget>[
+          Expanded(
+            child: Autocomplete<String>(
+              key: ValueKey<String?>(value),
+              initialValue: TextEditingValue(text: value ?? ''),
+              optionsBuilder: (TextEditingValue v) {
+                final String q = v.text.trim();
+                return q.isEmpty ? names : names.where((String n) => n.contains(q));
+              },
+              onSelected: onChanged,
+              fieldViewBuilder: (BuildContext c, TextEditingController ctl, FocusNode fn, VoidCallback submit) => TextField(
+                controller: ctl,
+                focusNode: fn,
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.person_search_outlined),
+                  labelText: 'فیلتر نام $label',
+                  hintText: 'همهٔ ${label}ها',
+                ),
+                onSubmitted: (String t) {
+                  final String q = t.trim();
+                  if (q.isEmpty) return onChanged(null);
+                  final Iterable<String> m = names.where((String n) => n == q || n.contains(q));
+                  if (m.isNotEmpty) onChanged(m.first);
+                },
+              ),
+            ),
+          ),
+          if (value != null) ...<Widget>[
+            const SizedBox(width: 8),
+            InputChip(label: Text(value!), onDeleted: () => onChanged(null), deleteButtonTooltipMessage: 'همه'),
+          ],
+        ]),
+      );
+}
+
+/// خلاصهٔ «چقدر با این شخص کار کردیم»
+Widget _partyBanner(String party) => Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: _cGreen.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
+      child: Text('کار با «$party» — $_periodLabel', style: const TextStyle(fontWeight: FontWeight.bold, color: _cGreen)),
     );
 
 Widget _stats(List<_Stat> s) => Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final _Stat m in s) SizedBox(width: 180, child: m)]);
@@ -206,9 +291,10 @@ class _ProcTabState extends State<_ProcTab> {
       _err = null;
     });
     try {
-      final DateTime? f = _from;
+      final DateTime? f = _from, to = _to;
       final Map<String, dynamic> r = await StockApi.call('reports.processing_ops', <String, dynamic>{
-        if (f != null) 'from': '${f.year.toString().padLeft(4, '0')}-${f.month.toString().padLeft(2, '0')}-${f.day.toString().padLeft(2, '0')}',
+        if (f != null) 'from': _isoD(f),
+        if (to != null) 'to': _isoD(to), // v96: بازهٔ دلخواه
       });
       final List<Map<String, dynamic>> orders = <Map<String, dynamic>>[
         for (final dynamic o in (r['orders'] as List?) ?? const <dynamic>[]) if (o is Map) Map<String, dynamic>.from(o),
@@ -461,6 +547,7 @@ class _PurchasesTab extends StatefulWidget {
 
 class _PurchasesTabState extends State<_PurchasesTab> {
   bool _byParty = false; // v96
+  String? _party; // v96: فیلتر نام فروشنده
   late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : AppDb.I.purchases();
 
   @override
@@ -468,10 +555,10 @@ class _PurchasesTabState extends State<_PurchasesTab> {
         future: _f,
         builder: (BuildContext c, AsyncSnapshot<List<Map<String, dynamic>>> s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          return ValueListenableBuilder<int?>(
+          return ValueListenableBuilder<_Rng>(
             valueListenable: _period,
-            builder: (BuildContext c, int? _, Widget? __) {
-              final List<RepGroup> g = repPurchasesByType(s.data!, from: _from, byParty: _byParty);
+            builder: (BuildContext c, _Rng _, Widget? __) {
+              final List<RepGroup> g = repPurchasesByType(s.data!, from: _from, to: _to, party: _party, byParty: _byParty);
               final bool m = _canMoney;
               final double kg = g.fold<double>(0, (double a, RepGroup x) => a + x.kg);
               final double amt = g.fold<double>(0, (double a, RepGroup x) => a + x.amount);
@@ -486,13 +573,15 @@ class _PurchasesTabState extends State<_PurchasesTab> {
               return RefreshIndicator(
                 onRefresh: () async => setState(() => _f = AppDb.I.purchases()),
                 child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-                  _head('خریدها به تفکیک $by', () => _print(context, title: 'گزارش خریدها به تفکیک $by', headers: headers, rows: rows, kv: <List<String>>[
+                  _head('خریدها به تفکیک $by', () => _print(context, title: 'گزارش خریدها به تفکیک $by${_party == null ? '' : ' — $_party'}', headers: headers, rows: rows, kv: <List<String>>[
                         <String>['تعداد خرید', faNum(cnt, dec: 0)],
                         <String>['وزن کل', _kg(kg)],
                         if (m) <String>['مبلغ کل', _money(amt)],
                         <String>['مانده در انبار', _kg(rem)],
                       ])),
                   _byToggle(_byParty, 'فروشنده', (bool v) => setState(() => _byParty = v)),
+                  _PartyFilter(names: repPartyNames(s.data!, 'seller'), value: _party, label: 'فروشنده', onChanged: (String? v) => setState(() => _party = v)),
+                  if (_party != null) _partyBanner(_party!),
                   _stats(<_Stat>[
                     _Stat(label: 'تعداد خرید', value: faNum(cnt, dec: 0)),
                     _Stat(label: 'وزن کل', value: _kg(kg)),
@@ -559,6 +648,7 @@ Future<FxRateBook?> _rateBook() async {
 
 class _SalesTabState extends State<_SalesTab> {
   bool _byParty = false; // v96
+  String? _party; // v96: فیلتر نام خریدار
   late Future<(List<Map<String, dynamic>>, FxRateBook?)> _f = _load();
 
   Future<(List<Map<String, dynamic>>, FxRateBook?)> _load() async =>
@@ -578,11 +668,11 @@ class _SalesTabState extends State<_SalesTab> {
         builder: (BuildContext c, AsyncSnapshot<(List<Map<String, dynamic>>, FxRateBook?)> s) {
           if (s.hasError) return Center(child: Text('خطا در خواندن فروش‌ها: ${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          return ValueListenableBuilder<int?>(
+          return ValueListenableBuilder<_Rng>(
             valueListenable: _period,
-            builder: (BuildContext c, int? _, Widget? __) {
+            builder: (BuildContext c, _Rng _, Widget? __) {
               final FxRateBook? book = s.data!.$2;
-              final List<RepGroup> all = repSalesByType(s.data!.$1, from: _from, rialPerStored: _rps, rateOf: book?.rateOf, byParty: _byParty);
+              final List<RepGroup> all = repSalesByType(s.data!.$1, from: _from, rialPerStored: _rps, rateOf: book?.rateOf, byParty: _byParty, to: _to, party: _party);
               final List<RepGroup> g = all.where((RepGroup x) => !x.isFx).toList();
               final Map<String, List<RepGroup>> fx = <String, List<RepGroup>>{};
               for (final RepGroup x in all.where((RepGroup x) => x.isFx)) {
@@ -615,7 +705,7 @@ class _SalesTabState extends State<_SalesTab> {
                       ],
                   ];
               void printAll() => _print(context,
-                  title: 'گزارش فروش‌ها به تفکیک $by',
+                  title: 'گزارش فروش‌ها به تفکیک $by${_party == null ? '' : ' — $_party'}',
                   kv: <List<String>>[
                     <String>['وزن فروش', _kg(kg)],
                     if (m && g.isNotEmpty) <String>['فروش ریالی', _money(amt)],
@@ -638,6 +728,8 @@ class _SalesTabState extends State<_SalesTab> {
                   _head('فروش‌ها به تفکیک $by با سود و زیان', printAll,
                       subtitle: fx.isEmpty ? null : 'فروش‌های ارزی جدا و به ارز خودشان؛ سود/زیان نوسان ارز = سودی که از تغییر نرخ بین خرید و فروش آمده'),
                   _byToggle(_byParty, 'خریدار', (bool v) => setState(() => _byParty = v)),
+                  _PartyFilter(names: repPartyNames(s.data!.$1, 'buyer'), value: _party, label: 'خریدار', onChanged: (String? v) => setState(() => _party = v)),
+                  if (_party != null) _partyBanner(_party!),
                   _stats(<_Stat>[
                     _Stat(label: 'وزن فروش', value: _kg(kg)),
                     if (m && g.isNotEmpty) _Stat(label: 'فروش ریالی', value: _money(amt)),
@@ -830,4 +922,375 @@ class _BalancesTabState extends State<_BalancesTab> {
           );
         },
       );
+}
+
+// ============================================================ کوت‌ریزی / جداسازی (v96)
+
+/// کوت‌ها از دادهٔ همین دستگاه؛ جداسازی‌ها از سرور (separations.list / separations.get)
+Future<(List<Map<String, dynamic>>, List<Map<String, dynamic>>, Map<String, String>, Map<int, Map<String, dynamic>>)> _loadKoutData() async {
+  final d = await AppDb.I.db;
+  final List<Map<String, dynamic>> mixes = (await d.rawQuery(
+          'SELECT id, code, type_name, date, net_weight, price, gram, ounce, ounce_uid, mix_status FROM purchases WHERE is_mix = 1 ORDER BY date DESC, id DESC'))
+      .map((Map<String, Object?> r) => Map<String, dynamic>.from(r))
+      .toList();
+  final List<Map<String, dynamic>> src = (await d.rawQuery(
+          'SELECT ms.mix_purchase_id, ms.weight, p.code, p.type_name, p.seller, p.price, p.gram, p.ounce, p.ounce_uid '
+          'FROM mix_sources ms JOIN purchases p ON p.id = ms.source_purchase_id ORDER BY ms.id'))
+      .map((Map<String, Object?> r) => Map<String, dynamic>.from(r))
+      .toList();
+  // لات‌های محلی برای فروشنده/گرم/اونس ورودی‌های جداسازی
+  final Map<int, Map<String, dynamic>> lots = <int, Map<String, dynamic>>{
+    for (final Map<String, Object?> r in await d.rawQuery('SELECT id, seller, gram, ounce, ounce_uid, price FROM purchases'))
+      (r['id'] as num).toInt(): Map<String, dynamic>.from(r),
+  };
+  Map<String, String> codes = <String, String>{};
+  try {
+    codes = await StockLookup.ounceCodes();
+  } catch (_) {}
+  return (mixes, src, codes, lots);
+}
+
+String _g(double? v) => v == null ? '—' : faNum(v, dec: 1);
+String _ounceOf(Object? ounce, Object? uid, Map<String, String> codes) {
+  final String u = '${uid ?? ''}';
+  if (u.isNotEmpty && codes[u] != null) return codes[u]!;
+  final double o = (ounce as num?)?.toDouble() ?? double.tryParse('${ounce ?? ''}') ?? 0;
+  return o > 0 ? faNum(o, dec: o == o.roundToDouble() ? 0 : 1) : '—';
+}
+
+class _KoutSepTab extends StatefulWidget {
+  const _KoutSepTab({this.kouts, this.seps});
+  final List<RepKout>? kouts; // آزمون
+  final List<RepSep>? seps; // آزمون
+  @override
+  State<_KoutSepTab> createState() => _KoutSepTabState();
+}
+
+class _KoutSepTabState extends State<_KoutSepTab> {
+  String _show = 'all'; // all | kout | sep
+  bool _loading = true;
+  List<Map<String, dynamic>> _mixes = <Map<String, dynamic>>[], _src = <Map<String, dynamic>>[], _sepRows = <Map<String, dynamic>>[];
+  Map<String, String> _codes = <String, String>{};
+  Map<int, Map<String, dynamic>> _lots = <int, Map<String, dynamic>>{};
+  String? _sepErr;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.kouts != null || widget.seps != null) {
+      _loading = false;
+      return;
+    }
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final (List<Map<String, dynamic>> m, List<Map<String, dynamic>> s, Map<String, String> c, Map<int, Map<String, dynamic>> l) = await _loadKoutData();
+      _mixes = m;
+      _src = s;
+      _codes = c;
+      _lots = l;
+    } catch (_) {}
+    try {
+      final Map<String, dynamic> r = await StockApi.call('separations.list', <String, dynamic>{});
+      final Object? list = r['items'] ?? r['rows'] ?? r['list'] ?? r['separations'];
+      _sepRows = <Map<String, dynamic>>[for (final dynamic x in (list is List ? list : const <dynamic>[])) if (x is Map) Map<String, dynamic>.from(x)];
+      _sepErr = null;
+    } on StockApiException catch (e) {
+      _sepErr = e.network ? 'جداسازی‌ها به اینترنت نیاز دارند.' : e.message;
+    } catch (e) {
+      _sepErr = '$e'.contains('Timeout') ? 'سرور پاسخ نداد.' : 'فهرست جداسازی‌ها دریافت نشد: $e';
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  List<RepKout> get _kouts => widget.kouts ?? repKouts(_mixes, _src, ounceCodes: _codes, from: _from, to: _to);
+  List<RepSep> get _seps => widget.seps ?? repSeps(_sepRows, from: _from, to: _to);
+
+  /// ردیف‌های چاپ کوت‌ها: ردیف خود کوت (میانگین‌ها و بهای تمام‌شده) و زیرش لات‌های ورودی
+  List<List<String>> _koutPrintRows(List<RepKout> ks, bool m) => <List<String>>[
+        for (final RepKout k in ks) ...<List<String>>[
+          <String>[
+            'کوت: ${k.name} (${k.code})', _date(k.date), _kg(k.finalKg), _g(k.avgGram),
+            k.avgOunce != null ? faNum(k.avgOunce!, dec: 1) : (k.ounce.isEmpty ? '—' : k.ounce),
+            if (m) _money(k.unitCost), if (m) _money(k.totalCost),
+          ],
+          for (final RepLotIn x in k.inputs)
+            <String>['    • ${x.code} ${x.type}', x.seller.isEmpty ? '—' : x.seller, _kg(x.kg), _g(x.gram), x.ounce.isEmpty ? '—' : x.ounce, if (m) _money(x.price), if (m) _money(x.cost)],
+        ],
+      ];
+
+  Future<void> _printKouts(List<RepKout> ks) async {
+    final bool m = _canMoney;
+    await _print(context,
+        title: 'گزارش کوت‌ریزی',
+        kv: <List<String>>[
+          <String>['تعداد کوت', faNum(ks.length, dec: 0)],
+          <String>['وزن نهایی کل', _kg(ks.fold<double>(0, (double a, RepKout k) => a + k.finalKg))],
+          if (m) <String>['بهای تمام‌شدهٔ کل', _money(ks.fold<double>(0, (double a, RepKout k) => a + k.totalCost))],
+        ],
+        headers: <String>['کوت / پستهٔ ورودی', 'تاریخ / فروشنده', 'وزن', 'گرم', 'اونس', if (m) 'بها هر کیلو', if (m) 'بهای کل'],
+        rows: _koutPrintRows(ks, m));
+  }
+
+  Future<void> _printSeps(List<RepSep> ss) async {
+    final bool m = _canMoney;
+    final List<List<String>> rows = <List<String>>[];
+    for (final RepSep s in ss) {
+      rows.add(<String>['جداسازی: ${s.title}', _date(s.date), _kg(s.inputKg), _kg(s.outputKg), _kg(s.wasteKg), if (m) _money(s.costPerKg)]);
+      try {
+        final Map<String, dynamic> d = await StockApi.call('separations.get', <String, dynamic>{'id': s.id});
+        for (final dynamic x in (d['inputs'] as List?) ?? const <dynamic>[]) {
+          if (x is! Map) continue;
+          final Map<String, dynamic>? l = _lots[(x['lot_id'] as num?)?.toInt() ?? -1];
+          rows.add(<String>['    ← ورودی ${x['code'] ?? ''} ${x['type_name'] ?? ''}', '${l?['seller'] ?? '—'}', _kg((x['kg'] as num?) ?? 0), '', '', if (m) _money((x['unit_cost'] as num?) ?? 0)]);
+        }
+        for (final dynamic x in (d['outputs'] as List?) ?? const <dynamic>[]) {
+          if (x is! Map) continue;
+          rows.add(<String>[
+            '    → خروجی ${x['code'] ?? ''} ${x['type_name'] ?? ''}',
+            'گرم ${_g((x['gram'] as num?)?.toDouble())} · اونس ${_ounceOf(x['ounce'], x['ounce_uid'], _codes)}',
+            '', _kg((x['kg'] as num?) ?? 0), '', if (m) _money((x['unit_cost'] as num?) ?? 0),
+          ]);
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    await _print(context,
+        title: 'گزارش جداسازی',
+        kv: <List<String>>[
+          <String>['تعداد جداسازی', faNum(ss.length, dec: 0)],
+          <String>['ورودی کل', _kg(ss.fold<double>(0, (double a, RepSep s) => a + s.inputKg))],
+          <String>['خروجی کل', _kg(ss.fold<double>(0, (double a, RepSep s) => a + s.outputKg))],
+        ],
+        headers: <String>['جداسازی / لات', 'تاریخ / فروشنده / کیفیت', 'ورودی', 'خروجی', 'پرت', if (m) 'بها هر کیلو'],
+        rows: rows);
+  }
+
+  Future<void> _printAll(List<RepKout> ks, List<RepSep> ss) async {
+    if (_show == 'kout') return _printKouts(ks);
+    if (_show == 'sep') return _printSeps(ss);
+    await _printKouts(ks);
+    if (mounted && ss.isNotEmpty) await _printSeps(ss);
+  }
+
+  Widget _koutCol(List<RepKout> ks) => Card(
+        margin: const EdgeInsets.all(4),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+            Text('کوت‌ها (${faNum(ks.length, dec: 0)})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _cGreen)),
+            const Divider(),
+            if (ks.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('در این بازه کوتی نیست', textAlign: TextAlign.center)),
+            for (final RepKout k in ks)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.blender_outlined, color: _cGreen),
+                title: Text('${k.name}  (${k.code})${k.open ? '  — در جریان' : ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${_date(k.date)} · ${faNum(k.inputs.length, dec: 0)} لات · وزن نهایی ${_kg(k.finalKg)} · گرم ${_g(k.avgGram)}'
+                    '${_canMoney ? ' · بها هر کیلو ${_money(k.unitCost)}' : ''}'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _KoutDetailPage(k: k))),
+              ),
+          ]),
+        ),
+      );
+
+  Widget _sepCol(List<RepSep> ss) => Card(
+        margin: const EdgeInsets.all(4),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+            Text('جداسازی‌ها (${faNum(ss.length, dec: 0)})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: _cBlue)),
+            const Divider(),
+            if (_sepErr != null) Padding(padding: const EdgeInsets.all(12), child: Text(_sepErr!, textAlign: TextAlign.center, style: const TextStyle(color: _cRed))),
+            if (_sepErr == null && ss.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('در این بازه جداسازی نیست', textAlign: TextAlign.center)),
+            for (final RepSep s in ss)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.call_split, color: _cBlue),
+                title: Text(s.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${_date(s.date)} · ورودی ${_kg(s.inputKg)} · خروجی ${_kg(s.outputKg)} (${faNum(s.outputsCount, dec: 0)} لات)'
+                    '${_canMoney && s.costPerKg > 0 ? ' · بها هر کیلو ${_money(s.costPerKg)}' : ''}'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _SepDetailPage(s: s, lots: _lots, codes: _codes))),
+              ),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    return ValueListenableBuilder<_Rng>(
+      valueListenable: _period,
+      builder: (BuildContext c, _Rng _, Widget? __) {
+        final List<RepKout> ks = _kouts;
+        final List<RepSep> ss = _seps;
+        final bool showK = _show != 'sep', showS = _show != 'kout';
+        return RefreshIndicator(
+          onRefresh: _load,
+          child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+            _head(switch (_show) { 'kout' => 'کوت‌ریزی', 'sep' => 'جداسازی', _ => 'کوت‌ریزی و جداسازی' }, () => _printAll(ks, ss),
+                subtitle: 'روی هر کوت یا جداسازی بزنید تا لات‌ها با فروشنده، گرم، اونس، وزن و بها نمایش داده شوند — چاپ طبق فیلتر'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const <ButtonSegment<String>>[
+                  ButtonSegment<String>(value: 'all', label: Text('همه')),
+                  ButtonSegment<String>(value: 'kout', label: Text('فقط کوت‌ها')),
+                  ButtonSegment<String>(value: 'sep', label: Text('فقط جداسازی‌ها')),
+                ],
+                selected: <String>{_show},
+                onSelectionChanged: (Set<String> v) => setState(() => _show = v.first),
+              ),
+            ),
+            LayoutBuilder(builder: (BuildContext c, BoxConstraints bc) {
+              final List<Widget> cols = <Widget>[if (showK) _koutCol(ks), if (showS) _sepCol(ss)];
+              return bc.maxWidth > 700 && cols.length > 1
+                  ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[for (final Widget w in cols) Expanded(child: w)])
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cols);
+            }),
+          ])),
+        );
+      },
+    );
+  }
+}
+
+class _KoutDetailPage extends StatelessWidget {
+  const _KoutDetailPage({required this.k});
+  final RepKout k;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool m = _canMoney;
+    final List<String> headers = <String>['کد لات', 'نوع', 'فروشنده', 'وزن', 'گرم', 'اونس', if (m) 'بها هر کیلو', if (m) 'بهای کل'];
+    final List<List<String>> rows = <List<String>>[
+      for (final RepLotIn x in k.inputs)
+        <String>[x.code, x.type, x.seller.isEmpty ? '—' : x.seller, _kg(x.kg), _g(x.gram), x.ounce.isEmpty ? '—' : x.ounce, if (m) _money(x.price), if (m) _money(x.cost)],
+    ];
+    final String avgOunce = k.avgOunce != null ? faNum(k.avgOunce!, dec: 1) : (k.ounce.isEmpty ? '—' : k.ounce);
+    final List<List<String>> kv = <List<String>>[
+      <String>['کوت', '${k.name} (${k.code})'],
+      <String>['تاریخ', _date(k.date)],
+      <String>['وزن ورودی', _kg(k.inputKg)],
+      <String>['وزن نهایی', _kg(k.finalKg)],
+      if (k.wastePct != null) <String>['پرت', _pct(k.wastePct)],
+      <String>['میانگین گرم', _g(k.avgGram)],
+      <String>['اونس', avgOunce],
+      if (m) <String>['بها تمام‌شدهٔ هر کیلو', _money(k.unitCost)],
+      if (m) <String>['بها تمام‌شدهٔ کل', _money(k.totalCost)],
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text('کوت ${k.name}'), actions: <Widget>[
+        IconButton(
+            tooltip: 'چاپ',
+            icon: const Icon(Icons.print_outlined),
+            onPressed: () => _print(context, title: 'کوت ${k.name} (${k.code})', kv: kv, headers: headers, rows: rows)),
+      ]),
+      body: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+        _stats(<_Stat>[for (final List<String> e in kv.skip(2)) _Stat(label: e[0], value: e[1])]),
+        const SizedBox(height: 12),
+        const Text('پسته‌های داخل کوت', style: TextStyle(fontWeight: FontWeight.bold)),
+        Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{3, 4, 6, 7}))),
+      ])),
+    );
+  }
+}
+
+class _SepDetailPage extends StatefulWidget {
+  const _SepDetailPage({required this.s, required this.lots, required this.codes});
+  final RepSep s;
+  final Map<int, Map<String, dynamic>> lots;
+  final Map<String, String> codes;
+  @override
+  State<_SepDetailPage> createState() => _SepDetailPageState();
+}
+
+class _SepDetailPageState extends State<_SepDetailPage> {
+  Map<String, dynamic>? _d;
+  String? _err;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final Map<String, dynamic> d = await StockApi.call('separations.get', <String, dynamic>{'id': widget.s.id});
+      if (mounted) setState(() => _d = d);
+    } on StockApiException catch (e) {
+      if (mounted) setState(() => _err = e.network ? 'جزئیات جداسازی به اینترنت نیاز دارد.' : e.message);
+    } catch (e) {
+      if (mounted) setState(() => _err = 'جزئیات دریافت نشد: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RepSep s = widget.s;
+    final bool m = _canMoney;
+    final List<Map<String, dynamic>> ins = <Map<String, dynamic>>[for (final dynamic x in (_d?['inputs'] as List?) ?? const <dynamic>[]) if (x is Map) Map<String, dynamic>.from(x)];
+    final List<Map<String, dynamic>> outs = <Map<String, dynamic>>[for (final dynamic x in (_d?['outputs'] as List?) ?? const <dynamic>[]) if (x is Map) Map<String, dynamic>.from(x)];
+    Map<String, dynamic>? lot(Object? id) => widget.lots[(id as num?)?.toInt() ?? -1];
+    final List<String> hIn = <String>['کد لات', 'نوع', 'فروشنده', 'وزن', 'گرم', 'اونس', if (m) 'بها هر کیلو', if (m) 'بهای کل'];
+    final List<List<String>> rIn = <List<String>>[
+      for (final Map<String, dynamic> x in ins)
+        <String>[
+          '${x['code'] ?? ''}', '${x['type_name'] ?? ''}', '${lot(x['lot_id'])?['seller'] ?? '—'}', _kg((x['kg'] as num?) ?? 0),
+          _g((lot(x['lot_id'])?['gram'] as num?)?.toDouble()), _ounceOf(lot(x['lot_id'])?['ounce'], lot(x['lot_id'])?['ounce_uid'], widget.codes),
+          if (m) _money((x['unit_cost'] as num?) ?? 0), if (m) _money((x['cost'] as num?) ?? 0),
+        ],
+    ];
+    final List<String> hOut = <String>['کد لات', 'نوع', 'وزن', 'گرم', 'اونس', if (m) 'بها هر کیلو', if (m) 'بهای کل'];
+    final List<List<String>> rOut = <List<String>>[
+      for (final Map<String, dynamic> x in outs)
+        <String>[
+          '${x['code'] ?? ''}', '${x['type_name'] ?? ''}', _kg((x['kg'] as num?) ?? 0), _g((x['gram'] as num?)?.toDouble()), _ounceOf(x['ounce'], x['ounce_uid'], widget.codes),
+          if (m) _money((x['unit_cost'] as num?) ?? 0), if (m) _money((x['cost'] as num?) ?? 0),
+        ],
+    ];
+    final List<List<String>> kv = <List<String>>[
+      <String>['تاریخ', _date(s.date)],
+      <String>['ورودی', _kg(s.inputKg)],
+      <String>['خروجی', _kg(s.outputKg)],
+      <String>['پرت', _kg(s.wasteKg)],
+      if (m && s.costPerKg > 0) <String>['بها هر کیلو', _money(s.costPerKg)],
+      if (m && s.inputCost > 0) <String>['بهای ورودی', _money(s.inputCost)],
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(s.title), actions: <Widget>[
+        if (_d != null)
+          IconButton(
+              tooltip: 'چاپ',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => _print(context, title: 'جداسازی — ${s.title}', kv: kv, headers: hIn, rows: <List<String>>[
+                    ...rIn,
+                    <String>['خروجی‌ها', '', '', '', '', '', if (m) '', if (m) ''],
+                    for (final List<String> r in rOut) <String>[r[0], r[1], '', r[2], r[3], r[4], if (m) r[5], if (m) r[6]],
+                  ])),
+      ]),
+      body: _err != null
+          ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err!, textAlign: TextAlign.center)))
+          : _d == null
+              ? const Center(child: CircularProgressIndicator())
+              : _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+                  _stats(<_Stat>[for (final List<String> e in kv) _Stat(label: e[0], value: e[1])]),
+                  const SizedBox(height: 12),
+                  const Text('پستهٔ ورودی', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(hIn, rIn, numeric: const <int>{3, 4, 6, 7}))),
+                  const SizedBox(height: 8),
+                  const Text('پستهٔ خروجی', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(hOut, rOut, numeric: const <int>{2, 3, 5, 6}))),
+                ])),
+    );
+  }
 }

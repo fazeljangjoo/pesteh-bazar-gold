@@ -14,10 +14,20 @@ DateTime? repDate(Object? v) {
   return (d != null && d.year > 1900) ? d : null;
 }
 
-bool repInRange(Object? date, DateTime? from) {
-  if (from == null) return true;
+/// v96: [to] = تا پایان همان روز (شامل)
+bool repInRange(Object? date, DateTime? from, [DateTime? to]) {
+  if (from == null && to == null) return true;
   final DateTime? d = repDate(date);
-  return d == null || !d.isBefore(from);
+  if (d == null) return true;
+  if (from != null && d.isBefore(DateTime(from.year, from.month, from.day))) return false;
+  if (to != null && !d.isBefore(DateTime(to.year, to.month, to.day + 1))) return false;
+  return true;
+}
+
+/// v96: نام طرف‌حساب‌های خرید ([field]=seller) یا فروش ([field]=buyer)، الفبایی
+List<String> repPartyNames(List<Map<String, dynamic>> docs, String field) {
+  final Set<String> s = <String>{for (final Map<String, dynamic> d in docs) if ('${d[field] ?? ''}'.trim().isNotEmpty) '${d[field]}'.trim()};
+  return s.toList()..sort();
 }
 
 /// یک گروه «دسته / نوع پسته»
@@ -56,10 +66,11 @@ String _catOf(Map<String, dynamic> m) => '${m['category_name'] ?? ''}'.trim();
 
 /// خریدها به تفکیک دسته و نوع (فقط خرید واقعی؛ ورودی همان AppDb.purchases() که مخلوط را ندارد)
 /// v96: [byParty] = به تفکیک فروشنده (به‌جای نوع پسته)
-List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTime? from, bool byParty = false}) {
+List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTime? from, DateTime? to, String? party, bool byParty = false}) {
   final Map<String, RepGroup> g = <String, RepGroup>{};
   for (final Map<String, dynamic> p in purchases) {
-    if (_n(p['is_mix']) != 0 || !repInRange(p['date'], from)) continue;
+    if (_n(p['is_mix']) != 0 || !repInRange(p['date'], from, to)) continue;
+    if (party != null && _partyKey(p['seller']) != party) continue; // v96: فیلتر نام
     final String c = byParty ? '' : _catOf(p), t = byParty ? _partyKey(p['seller']) : _typeOf(p);
     final RepGroup r = g.putIfAbsent('$c|$t', () => RepGroup(c, t));
     final double kg = _n(p['net_weight']);
@@ -146,11 +157,12 @@ RepFxLine? repFxSale(Map<String, dynamic> s, {required double rialPerStored, dou
 /// فروش‌ها به تفکیک دسته و نوع پسته (از اقلام فروش): مبلغ فروش، بهای تمام‌شده (فی خرید/فراوری + هزینهٔ جانبی خرید)،
 /// سهم هزینهٔ جانبی فروش و سود و زیان. ورودی = AppDb.sales() (هر فروش با items).
 /// v96: فروش ارزی در گروه جدای همان ارز، با مبالغ به ارز خودش و سود/زیان نوسان ارز (ریالی).
-List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from, double rialPerStored = 10, double? Function(String ccy, String iso)? rateOf, bool byParty = false}) {
+List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from, double rialPerStored = 10, double? Function(String ccy, String iso)? rateOf, bool byParty = false, DateTime? to, String? party}) {
   final Map<String, RepGroup> g = <String, RepGroup>{};
   final Map<String, Set<Object?>> saleIds = <String, Set<Object?>>{};
   for (final Map<String, dynamic> s in sales) {
-    if (!repInRange(s['date'], from)) continue;
+    if (!repInRange(s['date'], from, to)) continue;
+    if (party != null && _partyKey(s['buyer']) != party) continue; // v96: فیلتر نام
     final bool fx = repIsFxSale(s);
     final String ccy = fx ? '${s['ccy']}'.trim().toUpperCase() : 'IRR';
     for (final Object? it in (s['items'] as List?) ?? const <Object?>[]) {
@@ -342,3 +354,111 @@ String repQuality(Object? q, String Function(num v, {int dec}) fa) {
   if ('${q['ounce'] ?? ''}'.isNotEmpty) o.add('اونس ${q['ounce']}');
   return o.join(' · ');
 }
+
+// ---------------- کوت‌ریزی و جداسازی (v96) ----------------
+
+/// یک لات ورودی کوت/جداسازی
+class RepLotIn {
+  RepLotIn({this.code = '', this.type = '', this.seller = '', this.kg = 0, this.price = 0, this.gram, this.ounce = ''});
+  final String code, type, seller, ounce; // ounce = کد درجه‌بندی یا عدد اونس
+  final double kg, price; // price = بها هر کیلو (واحد ذخیره)
+  final double? gram;
+  double get cost => kg * price;
+  double? get ounceNum => double.tryParse(ounce);
+}
+
+double? _wAvg(Iterable<(double, double?)> xs) {
+  double w = 0, s = 0;
+  for (final (double kg, double? v) in xs) {
+    if (v == null || v <= 0 || kg <= 0) continue;
+    w += kg;
+    s += kg * v;
+  }
+  return w > 0 ? s / w : null;
+}
+
+/// کوت (ردیف خرید is_mix=1) با لات‌های ورودی‌اش
+class RepKout {
+  RepKout({required this.id, this.code = '', this.name = '', this.date = '', this.finalKg = 0, this.costPerKg = 0, this.gram, this.ounce = '', this.open = false, List<RepLotIn>? inputs})
+      : inputs = inputs ?? <RepLotIn>[];
+  final int id;
+  final String code, name, date, ounce;
+  final double finalKg, costPerKg;
+  final double? gram;
+  final bool open; // کوت مرحله‌ای هنوز بسته نشده
+  final List<RepLotIn> inputs;
+
+  double get inputKg => inputs.fold<double>(0, (double a, RepLotIn x) => a + x.kg);
+  double get inputCost => inputs.fold<double>(0, (double a, RepLotIn x) => a + x.cost);
+  /// میانگین وزنی گرم ورودی‌ها (اگر ورودی‌ها گرم نداشتند ⇒ گرم خود کوت)
+  double? get avgGram => _wAvg(inputs.map((RepLotIn x) => (x.kg, x.gram))) ?? gram;
+  /// میانگین وزنی اونس عددی ورودی‌ها (null اگر اونس‌ها کد غیرعددی‌اند)
+  double? get avgOunce => _wAvg(inputs.map((RepLotIn x) => (x.kg, x.ounceNum)));
+  /// بهای تمام‌شدهٔ کل = وزن نهایی × بهای هر کیلوی کوت (اگر ثبت نشده: بهای ورودی‌ها)
+  double get totalCost => costPerKg > 0 && finalKg > 0 ? finalKg * costPerKg : inputCost;
+  double get unitCost => finalKg > 0 ? totalCost / finalKg : 0;
+  double? get wastePct => inputKg > 0 && finalKg > 0 ? (inputKg - finalKg).clamp(0, double.infinity) / inputKg * 100 : null;
+}
+
+String _ounceText(Map<String, dynamic> r, Map<String, String> codes) {
+  final String u = '${r['ounce_uid'] ?? ''}';
+  if (u.isNotEmpty && codes[u] != null) return codes[u]!;
+  final double o = _n(r['ounce']);
+  return o > 0 ? (o == o.roundToDouble() ? o.toStringAsFixed(0) : '$o') : '';
+}
+
+/// [mixes] = ردیف‌های purchases با is_mix=1؛ [sources] = mix_sources JOIN purchases (ستون‌های mix_purchase_id، weight، code، type_name، seller، price، gram، ounce، ounce_uid)
+List<RepKout> repKouts(List<Map<String, dynamic>> mixes, List<Map<String, dynamic>> sources, {Map<String, String> ounceCodes = const <String, String>{}, DateTime? from, DateTime? to}) {
+  final Map<int, List<RepLotIn>> ins = <int, List<RepLotIn>>{};
+  for (final Map<String, dynamic> s in sources) {
+    (ins[_n(s['mix_purchase_id']).toInt()] ??= <RepLotIn>[]).add(RepLotIn(
+      code: '${s['code'] ?? ''}',
+      type: '${s['type_name'] ?? ''}',
+      seller: '${s['seller'] ?? ''}'.trim(),
+      kg: _n(s['weight']),
+      price: _n(s['price']),
+      gram: _n(s['gram']) > 0 ? _n(s['gram']) : null,
+      ounce: _ounceText(s, ounceCodes),
+    ));
+  }
+  final List<RepKout> out = <RepKout>[
+    for (final Map<String, dynamic> m in mixes)
+      if (repInRange(m['date'], from, to))
+        RepKout(
+          id: _n(m['id']).toInt(),
+          code: '${m['code'] ?? ''}',
+          name: '${m['type_name'] ?? ''}',
+          date: '${m['date'] ?? ''}',
+          finalKg: _n(m['net_weight']),
+          costPerKg: _n(m['price']),
+          gram: _n(m['gram']) > 0 ? _n(m['gram']) : null,
+          ounce: _ounceText(m, ounceCodes),
+          open: '${m['mix_status'] ?? ''}' == 'open',
+          inputs: ins[_n(m['id']).toInt()] ?? <RepLotIn>[],
+        ),
+  ];
+  out.sort((RepKout a, RepKout b) => b.date.compareTo(a.date));
+  return out;
+}
+
+/// جداسازی (از separations.list؛ جزئیات از separations.get)
+class RepSep {
+  RepSep(this.row);
+  final Map<String, dynamic> row;
+  int get id => _n(row['id']).toInt();
+  String get date => '${row['date'] ?? ''}';
+  String get note => '${row['note'] ?? ''}'.trim();
+  double get inputKg => _n(row['input_kg']);
+  double get outputKg => _n(row['output_kg']);
+  double get wasteKg => _n(row['waste_kg']);
+  double get inputCost => _n(row['input_cost']);
+  double get costPerKg => _n(row['cost_per_kg']);
+  int get outputsCount => _n(row['outputs_count']).toInt();
+  String get title => note.isNotEmpty ? note : 'جداسازی شمارهٔ $id';
+}
+
+/// فیلتر بازهٔ تاریخ جداسازی‌ها
+List<RepSep> repSeps(List<Map<String, dynamic>> rows, {DateTime? from, DateTime? to}) => <RepSep>[
+      for (final Map<String, dynamic> r in rows)
+        if (repInRange(r['date'], from, to)) RepSep(r),
+    ]..sort((RepSep a, RepSep b) => b.date.compareTo(a.date));

@@ -132,6 +132,62 @@ void main() {
     expect(repSalesByType(s).first.partyNames(), 'رضا');
   });
 
+  test('date range (inclusive end) and party filter', () {
+    final List<Map<String, dynamic>> p = <Map<String, dynamic>>[
+      <String, dynamic>{'type_name': 'اکبری', 'seller': 'حسن', 'net_weight': 100, 'price': 10, 'date': '2026-11-01', 'is_mix': 0},
+      <String, dynamic>{'type_name': 'اکبری', 'seller': 'حسن', 'net_weight': 200, 'price': 10, 'date': '2026-11-15', 'is_mix': 0},
+      <String, dynamic>{'type_name': 'اکبری', 'seller': 'علی', 'net_weight': 400, 'price': 10, 'date': '2026-11-10', 'is_mix': 0},
+    ];
+    expect(repInRange('2026-11-15', DateTime(2026, 11, 1), DateTime(2026, 11, 15)), isTrue); // روز آخر هم شامل
+    expect(repInRange('2026-11-16', null, DateTime(2026, 11, 15)), isFalse);
+    expect(repPartyNames(p, 'seller'), <String>['حسن', 'علی']);
+    final List<RepGroup> h = repPurchasesByType(p, party: 'حسن');
+    expect(h.single.kg, 300);
+    expect(h.single.count, 2);
+    final List<RepGroup> hr = repPurchasesByType(p, party: 'حسن', from: DateTime(2026, 11, 2), to: DateTime(2026, 11, 30));
+    expect(hr.single.kg, 200);
+    final List<Map<String, dynamic>> s = <Map<String, dynamic>>[
+      <String, dynamic>{'id': 1, 'date': '2026-11-05', 'buyer': 'رضا', 'price': 20, 'net_weight': 10, 'items': <Map<String, dynamic>>[<String, dynamic>{'type_name': 'اکبری', 'weight': 10, 'cost_price': 10}]},
+      <String, dynamic>{'id': 2, 'date': '2026-11-06', 'buyer': 'سارا', 'price': 30, 'net_weight': 5, 'items': <Map<String, dynamic>>[<String, dynamic>{'type_name': 'اکبری', 'weight': 5, 'cost_price': 10}]},
+    ];
+    final List<RepGroup> r = repSalesByType(s, party: 'رضا');
+    expect(r.single.amount, 200);
+    expect(r.single.profit, 100);
+  });
+
+  test('kout: input lots with seller, weighted average gram/ounce, final weight and cost price', () {
+    final List<Map<String, dynamic>> mixes = <Map<String, dynamic>>[
+      <String, dynamic>{'id': 9, 'code': 'M9', 'type_name': 'کوت اکبری', 'date': '2026-11-20', 'net_weight': 1900, 'price': 105000, 'gram': null, 'ounce': null, 'ounce_uid': 'u1', 'mix_status': null},
+      <String, dynamic>{'id': 8, 'code': 'M8', 'type_name': 'قدیمی', 'date': '2025-01-01', 'net_weight': 10, 'price': 1},
+    ];
+    final List<Map<String, dynamic>> src = <Map<String, dynamic>>[
+      <String, dynamic>{'mix_purchase_id': 9, 'weight': 1000, 'code': 'A1', 'type_name': 'اکبری', 'seller': 'حسن', 'price': 100000, 'gram': 30, 'ounce': 28},
+      <String, dynamic>{'mix_purchase_id': 9, 'weight': 1000, 'code': 'A2', 'type_name': 'اکبری', 'seller': 'علی', 'price': 110000, 'gram': 34, 'ounce': 30},
+    ];
+    final List<RepKout> k = repKouts(mixes, src, ounceCodes: <String, String>{'u1': '28-30'}, from: DateTime(2026, 1, 1));
+    expect(k.single.code, 'M9');
+    final RepKout x = k.single;
+    expect(x.inputs.map((RepLotIn i) => i.seller), <String>['حسن', 'علی']);
+    expect(x.inputKg, 2000);
+    expect(x.avgGram, closeTo(32, 1e-9));
+    expect(x.avgOunce, closeTo(29, 1e-9));
+    expect(x.ounce, '28-30'); // کد درجه‌بندی خود کوت
+    expect(x.finalKg, 1900);
+    expect(x.wastePct, closeTo(5, 1e-9));
+    expect(x.totalCost, 1900 * 105000);
+    expect(x.unitCost, 105000);
+    expect(x.inputCost, 1000 * 100000 + 1000 * 110000);
+  });
+
+  test('separations: date filter and title', () {
+    final List<RepSep> s = repSeps(<Map<String, dynamic>>[
+      <String, dynamic>{'id': 3, 'date': '2026-11-10', 'note': '', 'input_kg': 500, 'output_kg': 480, 'waste_kg': 20, 'cost_per_kg': 99000},
+      <String, dynamic>{'id': 2, 'date': '2026-10-01', 'note': 'غربال آبان', 'input_kg': 100, 'output_kg': 90},
+    ], from: DateTime(2026, 11, 1));
+    expect(s.single.title, 'جداسازی شمارهٔ 3');
+    expect(s.single.outputKg, 480);
+  });
+
   test('balances: exchangers-only filter and print rows (name first, then amount)', () {
     final PartyAccount x = PartyAccount('صرافی الف')
       ..types.add('exchanger')

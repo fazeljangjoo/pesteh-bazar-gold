@@ -15,8 +15,8 @@ Future<void> _pump(WidgetTester t, Widget tab, {Size size = const Size(1400, 100
 }
 
 final List<Map<String, dynamic>> _purchases = <Map<String, dynamic>>[
-  <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'net_weight': 1000, 'price': 100000, 'remaining': 400, 'date': '2026-11-01', 'is_mix': 0},
-  <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'net_weight': 300, 'price': 90000, 'remaining': 0, 'date': '2026-11-02', 'is_mix': 0},
+  <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'seller': 'حسن', 'net_weight': 1000, 'price': 100000, 'remaining': 400, 'date': '2026-11-01', 'is_mix': 0},
+  <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'seller': 'علی', 'net_weight': 300, 'price': 90000, 'remaining': 0, 'date': '2026-11-02', 'is_mix': 0},
 ];
 
 final List<Map<String, dynamic>> _sales = <Map<String, dynamic>>[
@@ -58,6 +58,14 @@ RepBalances _balances() => repBalances(<PartyAccount>[
       PartyAccount('رضا')..addCcy('IRR', -2000000),
     ]);
 
+List<RepKout> _kouts() => <RepKout>[
+      RepKout(id: 9, code: 'M9', name: 'کوت اکبری', date: '2026-11-20', finalKg: 1900, costPerKg: 105000, ounce: '28-30', inputs: <RepLotIn>[
+        RepLotIn(code: 'A1', type: 'اکبری', seller: 'حسن', kg: 1000, price: 100000, gram: 30, ounce: '28'),
+        RepLotIn(code: 'A2', type: 'اکبری', seller: 'علی', kg: 1000, price: 110000, gram: 34, ounce: '30'),
+      ]),
+    ];
+List<RepSep> _seps() => <RepSep>[RepSep(<String, dynamic>{'id': 3, 'date': '2026-11-10', 'note': 'غربال آبان', 'input_kg': 500, 'output_kg': 480, 'waste_kg': 20})];
+
 void main() {
   for (final Size s in <Size>[const Size(1400, 1000), const Size(420, 900)]) {
     final String w = '${s.width.toInt()}px';
@@ -75,6 +83,12 @@ void main() {
     testWidgets('purchases tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(purchases: _purchases), size: s);
       expect(find.text('خریدها به تفکیک نوع پسته'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'حسن');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.textContaining('کار با «حسن»'), findsOneWidget);
+      expect(find.text('فندقی'), findsNothing);
       await t.tap(find.text('به تفکیک فروشنده'));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
@@ -88,6 +102,21 @@ void main() {
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       expect(find.text('فروش‌های USD (به ارز خودش)'), findsOneWidget);
+    });
+    testWidgets('kout/separation tab renders, filters and opens a kout ($w)', (WidgetTester t) async {
+      await _pump(t, reportsTabForTest(kouts: _kouts(), seps: _seps()), size: s);
+      expect(find.textContaining('کوت اکبری'), findsWidgets);
+      expect(find.text('غربال آبان'), findsOneWidget);
+      await t.tap(find.text('فقط کوت‌ها'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('غربال آبان'), findsNothing);
+      await t.tap(find.textContaining('کوت اکبری  (M9)'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('پسته‌های داخل کوت'), findsOneWidget);
+      expect(find.text('حسن'), findsOneWidget);
+      expect(find.text('میانگین گرم'), findsOneWidget);
     });
     testWidgets('balances tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(balances: _balances()), size: s);
