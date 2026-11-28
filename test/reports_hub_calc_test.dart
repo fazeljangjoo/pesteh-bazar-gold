@@ -1,0 +1,84 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pesteh_bazar/ledger.dart' show PartyAccount;
+import 'package:pesteh_bazar/reports_hub_calc.dart';
+
+/// v96: بخش «گزارشات» — محاسبه‌های خرید، فروش، بدهکار/بستانکار و فراوری.
+void main() {
+  test('purchases grouped by category and type, mixes and old dates excluded', () {
+    final List<Map<String, dynamic>> p = <Map<String, dynamic>>[
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'net_weight': 1000, 'price': 100, 'remaining': 400, 'date': '2026-11-01', 'is_mix': 0},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'net_weight': 500, 'price': 130, 'remaining': 500, 'date': '2026-11-10', 'is_mix': 0},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'net_weight': 300, 'price': 90, 'remaining': 0, 'date': '2025-01-01', 'is_mix': 0},
+      <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'net_weight': 999, 'price': 1, 'remaining': 0, 'date': '2026-11-10', 'is_mix': 1},
+    ];
+    final List<RepGroup> all = repPurchasesByType(p);
+    expect(all.length, 2);
+    final RepGroup a = all.first;
+    expect(a.type, 'اکبری');
+    expect(a.count, 2);
+    expect(a.kg, 1500);
+    expect(a.amount, 1000 * 100 + 500 * 130);
+    expect(a.avgPrice, closeTo(110, 1e-9));
+    expect(a.remainingKg, 900);
+    expect(repPurchasesByType(p, from: DateTime(2026, 1, 1)).length, 1);
+  });
+
+  test('sales profit per type: item price, purchase extras and sale extras', () {
+    final List<Map<String, dynamic>> s = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 1, 'date': '2026-11-05', 'price': 200, 'net_weight': 100, 'labor_cost': 300, 'transport_cost': 100,
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{'category_name': 'خشک', 'type_name': 'اکبری', 'weight': 60, 'item_price': null, 'cost_price': 120, 'p_net_weight': 1000, 'p_labor_cost': 2000, 'p_transport_cost': 0},
+          <String, dynamic>{'category_name': 'خشک', 'type_name': 'فندقی', 'weight': 40, 'item_price': 150, 'cost_price': 100, 'p_net_weight': 0},
+        ],
+      },
+    ];
+    final List<RepGroup> g = repSalesByType(s);
+    final RepGroup ak = g.firstWhere((RepGroup x) => x.type == 'اکبری');
+    final RepGroup fa = g.firstWhere((RepGroup x) => x.type == 'فندقی');
+    expect(ak.amount, 60 * 200);
+    expect(ak.cost, 60 * (120 + 2)); // ۲ = هزینهٔ جانبی خرید هر کیلو
+    expect(ak.extra, closeTo(400 * 0.6, 1e-9));
+    expect(ak.profit, closeTo(12000 - 7320 - 240, 1e-9));
+    expect(fa.amount, 40 * 150);
+    expect(fa.count, 1);
+  });
+
+  test('debtors and creditors keep their own currency', () {
+    final PartyAccount a = PartyAccount('علی')
+      ..addCcy('IRR', 5000)
+      ..addCcy('USD', -120.5);
+    final PartyAccount b = PartyAccount('رضا')..addCcy('IRR', -2000);
+    final PartyAccount z = PartyAccount('صفر')..addCcy('IRR', 0.1);
+    final RepBalances r = repBalances(<PartyAccount>[a, b, z]);
+    expect(r.debtors.map((RepBalance x) => '${x.party}:${x.ccy}:${x.amount}'), <String>['علی:IRR:5000.0']);
+    expect(r.creditors.map((RepBalance x) => '${x.party}:${x.ccy}'), <String>['رضا:IRR', 'علی:USD']);
+    expect(r.creditTotal['USD'], 120.5);
+    expect(r.debtTotal.containsKey('USD'), isFalse);
+  });
+
+  test('processing matrix, per-type profit and crack waste', () {
+    final RepProc p = RepProc(<Map<String, dynamic>>[
+      <String, dynamic>{'op_type': 'crack', 'direction': 'internal', 'pistachio_type': 'اکبری', 'input_kg': 1000, 'output_kg': 880, 'waste_pct': 12.0, 'profit': 500, 'remaining_kg': 380},
+      <String, dynamic>{'op_type': 'crack', 'direction': 'internal', 'pistachio_type': 'اکبری', 'input_kg': 1000, 'output_kg': 900, 'waste_pct': 10.0, 'profit': -100, 'remaining_kg': 0},
+      <String, dynamic>{'op_type': 'abkhandan', 'direction': 'received', 'inputs': <Map<String, dynamic>>[<String, dynamic>{'type': 'فندقی'}], 'input_kg': 500, 'output_kg': 450, 'waste_pct': 10.0, 'profit': 250, 'remaining_kg': 450},
+      <String, dynamic>{'op_type': 'production', 'direction': 'paid', 'pistachio_type': 'اکبری', 'input_kg': 300, 'output_kg': 0, 'waste_pct': null, 'profit': 0},
+    ], money: true);
+    final RepProcCell c = p.matrix['crack']!['internal']!;
+    expect(c.count, 2);
+    expect(c.wastePct, closeTo(11, 1e-9));
+    expect(p.matrix['production']!['paid']!.wastePct, isNull); // در جریان
+    final RepProcType ak = p.byType.firstWhere((RepProcType t) => t.type == 'اکبری');
+    expect(ak.profit, 400);
+    expect(ak.crackWastePct, closeTo(11, 1e-9));
+    expect(p.byType.any((RepProcType t) => t.type == 'فندقی'), isTrue); // نوع از اولین ورودی
+    expect(p.totalProfit, 650);
+    expect(p.totalRemainingKg, 380); // امانی مال ما نیست
+  });
+
+  test('quality text', () {
+    String fa(num v, {int dec = 2}) => v.toStringAsFixed(dec);
+    expect(repQuality(<String, dynamic>{'gram': 30, 'khandan': 95, 'ounce': '28-30'}, fa), 'گرم 30.0 · خندان 95.0٪ · اونس 28-30');
+    expect(repQuality(null, fa), '');
+  });
+}

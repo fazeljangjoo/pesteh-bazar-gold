@@ -253,7 +253,11 @@ class DeskShell extends StatelessWidget {
     required this.menu,
     required this.content,
     required this.onTab,
+    this.onReports,
   });
+
+  /// v96: «گزارشات» درست زیر «خانه» (صفحه باز می‌شود؛ تب نیست تا Ctrl+1..4 جابه‌جا نشود). null = بدون دسترسی
+  final VoidCallback? onReports;
 
   final GlobalKey<NavigatorState> navKey;
 
@@ -323,6 +327,7 @@ class DeskShell extends StatelessWidget {
                       menu: menu,
                       onTab: onTab,
                       onSync: () => _sync(context),
+                      onReports: onReports,
                     ),
                     Expanded(child: ColoredBox(color: _kPageBg, child: content)),
                   ],
@@ -350,6 +355,7 @@ class _Sidebar extends StatelessWidget {
     required this.menu,
     required this.onTab,
     required this.onSync,
+    this.onReports,
   });
 
   final bool collapsed;
@@ -357,6 +363,7 @@ class _Sidebar extends StatelessWidget {
   final Widget menu;
   final void Function(int) onTab;
   final VoidCallback onSync;
+  final VoidCallback? onReports; // v96
 
   @override
   Widget build(BuildContext context) {
@@ -395,17 +402,28 @@ class _Sidebar extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
               child: Column(
                 children: <Widget>[
-                  for (int i = 0; i < tabs.length; i++)
+                  for (int i = 0; i < tabs.length; i++) ...<Widget>[
                     if (StaffPerms.I.tabAllowed(i)) // v89
-                    _NavItem(
-                      icon: tabs[i].icon,
-                      selectedIcon: tabs[i].selectedIcon,
-                      label: tabs[i].label,
-                      hint: 'Ctrl+${i + 1}',
-                      selected: cur == i,
-                      collapsed: collapsed,
-                      onTap: () => onTab(i),
-                    ),
+                      _NavItem(
+                        icon: tabs[i].icon,
+                        selectedIcon: tabs[i].selectedIcon,
+                        label: tabs[i].label,
+                        hint: 'Ctrl+${i + 1}',
+                        selected: cur == i,
+                        collapsed: collapsed,
+                        onTap: () => onTab(i),
+                      ),
+                    if (i == 0 && onReports != null) // v96: گزارشات درست زیر خانه
+                      _NavItem(
+                        icon: Icons.insights_outlined,
+                        selectedIcon: Icons.insights,
+                        label: 'گزارشات',
+                        hint: '',
+                        selected: false,
+                        collapsed: collapsed,
+                        onTap: onReports!,
+                      ),
+                  ],
                 ],
               ),
             ),

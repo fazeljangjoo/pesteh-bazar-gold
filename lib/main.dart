@@ -65,6 +65,7 @@ import 'print_service.dart';
 import 'returns_ui.dart';
 import 'processing_ui.dart';
 import 'proforma_ui.dart';
+import 'reports_hub_ui.dart' show ReportsHubScreen;
 import 'db_crypto.dart';
 import 'dues_screen.dart';
 import 'home_screen.dart';
@@ -231,6 +232,12 @@ class _HomeShellState extends State<HomeShell> {
     return Navigator.push<T>(c, r);
   }
 
+  /// v96: بخش «گزارشات»
+  void _openReports(BuildContext c) {
+    _closeMenu(c);
+    _push(c, MaterialPageRoute<void>(builder: (_) => const ReportsHubScreen()));
+  }
+
   void _deskTab(int v) {
     if (!StaffPerms.I.tabAllowed(v)) return; // v89
     activeTab.value = v;
@@ -273,6 +280,14 @@ class _HomeShellState extends State<HomeShell> {
                 ),
                 const Divider(height: 1),
               ],
+              // v96: «گزارشات» (در ویندوز درست زیر «خانه» در منوی کناری است)
+              if (!Platform.isWindows && StaffPerms.I.can('reports.view'))
+                ListTile(
+                  leading: const Icon(Icons.insights_outlined),
+                  title: const Text('گزارشات'),
+                  subtitle: const Text('فراوری، خرید، فروش، بدهکار و بستانکار', style: TextStyle(fontSize: 11.5)),
+                  onTap: () => _openReports(context),
+                ),
               // فراوری: بخش مستقل منو (قبلاً آیکن کوچک بالای صفحهٔ انبار بود)
               if (StaffPerms.I.canAny(const <String>['processing.create', 'processing.manage', 'workshop.view', 'workshop.operate', 'workshop.manage', 'workshop.crack'])) // v89
               ListTile(
@@ -834,6 +849,7 @@ class _HomeShellState extends State<HomeShell> {
       navKey: _deskNav,
       menu: _menuList(context),
       onTab: _deskTab,
+      onReports: StaffPerms.I.can('reports.view') ? () => _openReports(context) : null, // v96
       content: Navigator(
         key: _deskNav,
         onGenerateRoute: (RouteSettings st) => MaterialPageRoute<void>(
