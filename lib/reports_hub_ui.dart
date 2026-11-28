@@ -233,7 +233,7 @@ Widget _partyBanner(String party) => Container(
 Widget _stats(List<_Stat> s) => Wrap(spacing: 8, runSpacing: 8, children: <Widget>[for (final _Stat m in s) SizedBox(width: 180, child: m)]);
 
 /// جدول ساده با اسکرول افقی
-Widget _table(List<String> headers, List<List<String>> rows, {Set<int> numeric = const <int>{}, List<Color?>? rowColors}) => SingleChildScrollView(
+Widget _table(List<String> headers, List<List<String>> rows, {Set<int> numeric = const <int>{}, List<Color?>? rowColors, bool boldGroups = false}) => SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: DataTable(
         headingRowHeight: 38,
@@ -246,7 +246,11 @@ Widget _table(List<String> headers, List<List<String>> rows, {Set<int> numeric =
           for (int r = 0; r < rows.length; r++)
             DataRow(cells: <DataCell>[
               for (int i = 0; i < rows[r].length; i++)
-                DataCell(Text(rows[r][i], style: TextStyle(fontSize: 12.5, color: (rowColors != null && i == rows[r].length - 1) ? rowColors[r] : null))),
+                DataCell(Text(rows[r][i],
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: boldGroups && rows[r].isNotEmpty && !rows[r][0].startsWith(' ') ? FontWeight.bold : null, // v96: ردیف گروه (نوع پسته / طرف‌حساب)؛ خط‌های زیرش با فاصله شروع می‌شوند
+                        color: (rowColors != null && r < rowColors.length && i == rows[r].length - 1) ? rowColors[r] : null))),
             ]),
         ],
       ),
@@ -568,9 +572,13 @@ class _PurchasesTabState extends State<_PurchasesTab> {
               final int cnt = g.fold<int>(0, (int a, RepGroup x) => a + x.count);
               final String by = _byParty ? 'فروشنده' : 'نوع پسته';
               final List<String> headers = <String>[by, _byParty ? 'نوع‌های پسته' : 'فروشنده‌ها', 'تعداد خرید', 'وزن خالص', if (m) 'مبلغ', if (m) 'میانگین فی', 'مانده در انبار', 'سهم وزنی'];
+              // v96: ردیف گروه (بدون فاصله، پررنگ) و زیرش هر خرید یک خط جدا با مشخصات خودش
               final List<List<String>> rows = <List<String>>[
-                for (final RepGroup x in g)
+                for (final RepGroup x in g) ...<List<String>>[
                   <String>[x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg), if (m) _money(x.amount), if (m) _money(x.avgPrice), _kg(x.remainingKg), _pct(kg > 0 ? x.kg / kg * 100 : 0)],
+                  for (final RepLine l in x.lines)
+                    <String>['    ${_date(l.date)}  ${l.code}', _byParty ? l.type : l.party, '', _kg(l.kg), if (m) _money(l.amount), if (m) _money(l.price), _kg(l.remainingKg), ''],
+                ],
               ];
               return RefreshIndicator(
                 onRefresh: () async => setState(() => _f = AppDb.I.purchases()),
@@ -617,7 +625,7 @@ class _PurchasesTabState extends State<_PurchasesTab> {
                         ),
                       ),
                     const SizedBox(height: 12),
-                    Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{2, 3, 4, 5, 6, 7}))),
+                    Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{2, 3, 4, 5, 6, 7}, boldGroups: true))),
                   ],
                 ])),
               );
@@ -689,22 +697,39 @@ class _SalesTabState extends State<_SalesTab> {
               double sumOf(List<RepGroup> l, double Function(RepGroup) f) => l.fold<double>(0, (double a, RepGroup x) => a + f(x));
               final String by = _byParty ? 'خریدار' : 'نوع پسته';
               final List<String> headers = <String>[by, _byParty ? 'نوع‌های پسته' : 'خریدارها', 'تعداد فروش', 'وزن', if (m) 'مبلغ فروش', if (m) 'میانگین فی', if (m) 'بهای تمام‌شده', if (m) 'هزینهٔ جانبی', if (m) 'سود و زیان', if (m) 'حاشیه سود'];
-              final List<List<String>> rows = <List<String>>[
-                for (final RepGroup x in g)
-                  <String>[
-                    x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg),
-                    if (m) _money(x.amount), if (m) _money(x.avgPrice), if (m) _money(x.cost), if (m) _money(x.extra), if (m) _money(x.profit), if (m) _pct(x.marginPct),
-                  ],
-              ];
+              // v96: ردیف گروه (بدون فاصله، پررنگ) و زیرش هر قلم فروش یک خط جدا
+              final List<Color?> rowColors = <Color?>[];
+              final List<List<String>> rows = <List<String>>[];
+              for (final RepGroup x in g) {
+                rows.add(<String>[
+                  x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg),
+                  if (m) _money(x.amount), if (m) _money(x.avgPrice), if (m) _money(x.cost), if (m) _money(x.extra), if (m) _money(x.profit), if (m) _pct(x.marginPct),
+                ]);
+                rowColors.add(_plColor(x.profit));
+                for (final RepLine l in x.lines) {
+                  rows.add(<String>[
+                    '    ${_date(l.date)}  ${l.code}', _byParty ? l.type : l.party, '', _kg(l.kg),
+                    if (m) _money(l.amount), if (m) _money(l.price), if (m) _money(l.cost), if (m) _money(l.extra), if (m) _money(l.profit), if (m) _pct(l.marginPct),
+                  ]);
+                  rowColors.add(_plColor(l.profit));
+                }
+              }
               // جدول هر ارز: مبالغ به همان ارز + سود/زیان نوسان ارز (ریالی)
               final List<String> fxHeaders = <String>[...headers, if (m) 'سود/زیان نوسان ارز (ریالی)'];
               List<List<String>> fxRows(List<RepGroup> l) => <List<String>>[
-                    for (final RepGroup x in l)
+                    for (final RepGroup x in l) ...<List<String>>[
                       <String>[
                         x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg),
                         if (m) cc(x.ccy, x.amount), if (m) cc(x.ccy, x.avgPrice), if (m) cc(x.ccy, x.cost), if (m) cc(x.ccy, x.extra), if (m) cc(x.ccy, x.profit), if (m) _pct(x.marginPct),
                         if (m) _money(x.fxGain),
                       ],
+                      for (final RepLine e in x.lines)
+                        <String>[
+                          '    ${_date(e.date)}  ${e.code}', _byParty ? e.type : e.party, '', _kg(e.kg),
+                          if (m) cc(x.ccy, e.amount), if (m) cc(x.ccy, e.price), if (m) cc(x.ccy, e.cost), if (m) cc(x.ccy, e.extra), if (m) cc(x.ccy, e.profit), if (m) _pct(e.marginPct),
+                          if (m) _money(e.fxGain),
+                        ],
+                    ],
                   ];
               void printAll() => _print(context,
                   title: 'گزارش فروش‌ها به تفکیک $by${_party == null ? '' : ' — $_party'}',
@@ -770,7 +795,7 @@ class _SalesTabState extends State<_SalesTab> {
                           child: Padding(
                               padding: const EdgeInsets.all(8),
                               child: _table(headers, rows,
-                                  numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9}, rowColors: m ? <Color?>[for (final RepGroup x in g) _plColor(x.profit)] : null))),
+                                  numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9}, rowColors: m ? rowColors : null, boldGroups: true))),
                     ],
                     for (final MapEntry<String, List<RepGroup>> e in fx.entries) ...<Widget>[
                       const SizedBox(height: 12),
@@ -790,7 +815,7 @@ class _SalesTabState extends State<_SalesTab> {
                       Card(
                           child: Padding(
                               padding: const EdgeInsets.all(8),
-                              child: _table(m ? fxHeaders : headers, fxRows(e.value), numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9, 10}))),
+                              child: _table(m ? fxHeaders : headers, fxRows(e.value), numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9, 10}, boldGroups: true))),
                     ],
                     if (m)
                       const Padding(

@@ -46,6 +46,9 @@ class RepGroup {
 
   /// v96: طرف‌حساب‌های این گروه (فروشنده یا خریدار) با وزن هر کدام
   final Map<String, double> parties = <String, double>{};
+
+  /// v96: هر خرید (یا هر قلم فروش) یک خط جدا زیر همین گروه، با مشخصات خودش
+  final List<RepLine> lines = <RepLine>[];
   void addParty(Object? name, double kg) {
     final String n = '${name ?? ''}'.trim().isEmpty ? 'بدون نام' : '$name'.trim();
     parties[n] = (parties[n] ?? 0) + kg;
@@ -57,6 +60,17 @@ class RepGroup {
     if (l.length <= max) return l.join('، ');
     return '${l.take(max).join('، ')} و ${faNum(l.length - max, dec: 0)} نفر دیگر';
   }
+}
+
+/// یک خرید یا یک قلم فروش (مبالغ مثل گروهش: ریالی یا به ارز فروش)
+class RepLine {
+  RepLine({this.date = '', this.code = '', this.party = '', this.type = '', this.kg = 0, this.amount = 0, this.cost = 0, this.extra = 0, this.remainingKg = 0, this.fxGain = 0, this.gram});
+  final String date, code, party, type; // party = فروشنده/خریدار؛ type = نوع پسته
+  final double kg, amount, cost, extra, remainingKg, fxGain;
+  final double? gram;
+  double get price => kg > 0 ? amount / kg : 0;
+  double get profit => amount - cost - extra;
+  double get marginPct => amount > 0 ? profit / amount * 100 : 0;
 }
 
 String _partyKey(Object? v) => '${v ?? ''}'.trim().isEmpty ? 'بدون نام' : '$v'.trim();
@@ -75,11 +89,17 @@ List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTim
     final RepGroup r = g.putIfAbsent('$c|$t', () => RepGroup(c, t));
     final double kg = _n(p['net_weight']);
     r.addParty(byParty ? _typeOf(p) : p['seller'], kg); // نوع: فروشنده‌ها؛ طرف‌حساب: نوع‌های پسته
+    r.lines.add(RepLine(
+        date: '${p['date'] ?? ''}', code: '${p['code'] ?? ''}', party: _partyKey(p['seller']), type: _typeOf(p), kg: kg, amount: kg * _n(p['price']),
+        extra: _n(p['labor_cost']) + _n(p['transport_cost']), remainingKg: _n(p['remaining']), gram: _n(p['gram']) > 0 ? _n(p['gram']) : null));
     r.count++;
     r.kg += kg;
     r.amount += kg * _n(p['price']);
     r.extra += _n(p['labor_cost']) + _n(p['transport_cost']);
     r.remainingKg += _n(p['remaining']);
+  }
+  for (final RepGroup x in g.values) {
+    x.lines.sort((RepLine a, RepLine b) => b.date.compareTo(a.date)); // تازه‌ترها اول
   }
   return g.values.toList()..sort((RepGroup a, RepGroup b) => b.kg.compareTo(a.kg));
 }
@@ -180,17 +200,21 @@ List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from,
         r.cost += l.cost;
         r.extra += l.extra;
         r.fxGain += l.fxGain;
+        r.lines.add(RepLine(date: '${s['date'] ?? ''}', code: '${m['code'] ?? ''}', party: _partyKey(s['buyer']), type: _typeOf(m), kg: w, amount: l.revenue, cost: l.cost, extra: l.extra, fxGain: l.fxGain));
       } else {
         final double price = m['item_price'] != null && _n(m['item_price']) > 0 ? _n(m['item_price']) : _n(s['price']);
+        final double cost = w * (_n(m['cost_price']) + purchaseExtraPerKg(m)), extra = saleExtraShare(s, m);
         r.amount += w * price;
-        r.cost += w * (_n(m['cost_price']) + purchaseExtraPerKg(m));
-        r.extra += saleExtraShare(s, m);
+        r.cost += cost;
+        r.extra += extra;
+        r.lines.add(RepLine(date: '${s['date'] ?? ''}', code: '${m['code'] ?? ''}', party: _partyKey(s['buyer']), type: _typeOf(m), kg: w, amount: w * price, cost: cost, extra: extra));
       }
       (saleIds[k] ??= <Object?>{}).add(s['id']);
     }
   }
   for (final MapEntry<String, RepGroup> e in g.entries) {
     e.value.count = saleIds[e.key]?.length ?? 0;
+    e.value.lines.sort((RepLine a, RepLine b) => b.date.compareTo(a.date)); // تازه‌ترها اول
   }
   // اول ریالی‌ها (به ترتیب مبلغ)، بعد هر ارز
   return g.values.toList()..sort((RepGroup a, RepGroup b) => a.ccy != b.ccy ? (a.ccy == 'IRR' ? -1 : (b.ccy == 'IRR' ? 1 : a.ccy.compareTo(b.ccy))) : b.amount.compareTo(a.amount));

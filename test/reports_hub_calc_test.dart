@@ -20,6 +20,11 @@ void main() {
     expect(a.amount, 1000 * 100 + 500 * 130);
     expect(a.avgPrice, closeTo(110, 1e-9));
     expect(a.remainingKg, 900);
+    // v96: هر خرید یک خط جدا زیر نوع خودش (تازه‌ترها اول)
+    expect(a.lines.length, 2);
+    expect(a.lines.first.date, '2026-11-10');
+    expect(a.lines.first.price, 130);
+    expect(a.lines.last.kg, 1000);
     expect(repPurchasesByType(p, from: DateTime(2026, 1, 1)).length, 1);
   });
 
@@ -42,6 +47,8 @@ void main() {
     expect(ak.profit, closeTo(12000 - 7320 - 240, 1e-9));
     expect(fa.amount, 40 * 150);
     expect(fa.count, 1);
+    expect(ak.lines.single.kg, 60);
+    expect(ak.lines.single.profit, closeTo(ak.profit, 1e-9));
   });
 
   test('debtors and creditors keep their own currency', () {
