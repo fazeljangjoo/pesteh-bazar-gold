@@ -1,4 +1,6 @@
 // v90 — بازاریابی بین‌المللی: صفحهٔ اصلی بخش، مشتری‌ها (فهرست/کانبان)، کارت مشتری، پیگیری، فروش، «امروز من» و مدیریت.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'access_ui.dart' show AccessHomeScreen;
@@ -162,12 +164,13 @@ class _MkLeadsViewState extends State<MkLeadsView> {
                   const SizedBox(width: 4),
                   IconButton(tooltip: 'اضافه کردن از اکسل', icon: const Icon(Icons.upload_file), onPressed: () => _open(const MkImportScreen())),
                 ],
-                if (wide) ...<Widget>[
+                ...<Widget>[
                   const SizedBox(width: 8),
                   SegmentedButton<bool>(
-                    segments: const <ButtonSegment<bool>>[
-                      ButtonSegment<bool>(value: false, icon: Icon(Icons.view_list), label: Text('فهرست')),
-                      ButtonSegment<bool>(value: true, icon: Icon(Icons.view_kanban_outlined), label: Text('کانبان')),
+                    showSelectedIcon: false,
+                    segments: <ButtonSegment<bool>>[
+                      ButtonSegment<bool>(value: false, icon: const Icon(Icons.view_list), tooltip: 'فهرست', label: wide ? const Text('فهرست') : null),
+                      ButtonSegment<bool>(value: true, icon: const Icon(Icons.view_kanban_outlined), tooltip: 'کانبان', label: wide ? const Text('کانبان') : null),
                     ],
                     selected: <bool>{_kanban},
                     onSelectionChanged: (Set<bool> v) => setState(() => _kanban = v.first),
@@ -175,7 +178,7 @@ class _MkLeadsViewState extends State<MkLeadsView> {
                 ],
               ]),
             ),
-            if (!(_kanban && wide))
+            if (!_kanban)
               SizedBox(
                 height: 46,
                 child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 10), children: <Widget>[
@@ -201,7 +204,7 @@ class _MkLeadsViewState extends State<MkLeadsView> {
             Expanded(
               child: snap.connectionState != ConnectionState.done && all.isEmpty
                   ? const Center(child: CircularProgressIndicator())
-                  : (_kanban && wide)
+                  : _kanban
                       ? _Kanban(leads: all, onOpen: (String uid) => _open(MkLeadScreen(uid: uid)), onRefresh: _refresh)
                       : list.isEmpty
                           ? const _Empty(icon: Icons.groups_2_outlined, text: 'مشتری‌ای نیست. با «مشتری تازه» اولین کارت را بسازید.')
@@ -315,78 +318,166 @@ class MkLeadTile extends StatelessWidget {
   }
 }
 
-class _Kanban extends StatelessWidget {
+class _Kanban extends StatefulWidget {
   const _Kanban({required this.leads, required this.onOpen, required this.onRefresh});
   final List<Map<String, dynamic>> leads;
   final void Function(String uid) onOpen;
   final VoidCallback onRefresh;
 
   @override
+  State<_Kanban> createState() => _KanbanState();
+}
+
+class _KanbanState extends State<_Kanban> {
+  final ScrollController _sc = ScrollController();
+  Timer? _timer;
+  double _px = -1; // v96: جای انگشت/ماوس هنگام کشیدن (برای پیمایش خودکار کنار صفحه)
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _sc.dispose();
+    super.dispose();
+  }
+
+  void _startScroll() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _tick());
+  }
+
+  void _stopScroll() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  // v96: کشیدنِ کارت به نزدیک لبهٔ چپ/راست، ستون‌ها را می‌لغزاند تا به ستون‌های دور هم برسد (روی گوشی همهٔ ستون‌ها دیده نمی‌شوند)
+  void _tick() {
+    if (!mounted || !_sc.hasClients || _px < 0) return;
+    final RenderBox? rb = context.findRenderObject() as RenderBox?;
+    if (rb == null || !rb.hasSize) return;
+    final double w = rb.size.width;
+    final double x = rb.globalToLocal(Offset(_px, 0)).dx;
+    const double edge = 56, speed = 14;
+    final bool rtl = Directionality.of(context) == TextDirection.rtl;
+    double d = 0;
+    if (x < edge) {
+      d = (rtl ? 1 : -1) * speed * (edge - x).clamp(0, edge).toDouble() / edge;
+    } else if (x > w - edge) {
+      d = (rtl ? -1 : 1) * speed * (x - (w - edge)).clamp(0, edge).toDouble() / edge;
+    }
+    if (d != 0) _sc.jumpTo((_sc.offset + d).clamp(_sc.position.minScrollExtent, _sc.position.maxScrollExtent).toDouble());
+  }
+
+  Future<void> _drop(String uid, String st) async {
+    final Map<String, dynamic>? l = await MkStore.I.lead(uid);
+    if (l == null || '${l['stage']}' == st || !mounted) return;
+    String? reason;
+    if (st == 'lost') {
+      reason = await mkAskLostReason(context);
+      if (reason == null || !mounted) return;
+    }
+    if (st == 'won') {
+      // v96: رفتن به «فروش» دیگر فرم جزئیات را اجباری نمی‌کند؛ جزئیات بعداً هم قابل ثبت است
+      await mkSetStageWon(context, uid);
+    } else {
+      try {
+        await MkStore.I.changeStage(uid, st, lostReason: reason);
+      } catch (e) {
+        if (mounted) snack(context, mkErr(e));
+      }
+    }
+    widget.onRefresh();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.all(10), children: <Widget>[
-      for (final String st in kMkStages)
-        DragTarget<String>(
-          onWillAcceptWithDetails: (DragTargetDetails<String> d) => MkStore.I.canEntry,
-          onAcceptWithDetails: (DragTargetDetails<String> d) async {
-            final Map<String, dynamic>? l = await MkStore.I.lead(d.data);
-            if (l == null || '${l['stage']}' == st || !context.mounted) return;
-            String? reason;
-            if (st == 'lost') {
-              reason = await mkAskLostReason(context);
-              if (reason == null) return;
-            }
-            if (st == 'won') {
-              if (!context.mounted) return;
-              await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MkSaleFormScreen(leadUid: d.data)));
-              onRefresh();
-              return;
-            }
-            await MkStore.I.changeStage(d.data, st, lostReason: reason);
-            onRefresh();
-          },
-          builder: (BuildContext c, List<String?> cand, List<dynamic> rej) {
-            final List<Map<String, dynamic>> col = leads.where((Map<String, dynamic> l) => '${l['stage'] ?? 'lead'}' == st).toList();
-            final Color color = kMkStageColors[st] ?? Colors.grey;
-            return Container(
-              width: 270,
-              margin: const EdgeInsets.only(left: 10),
-              decoration: BoxDecoration(
-                color: cand.isNotEmpty ? color.withValues(alpha: 0.10) : Theme.of(c).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: cand.isNotEmpty ? color : Colors.transparent, width: 1.5),
-              ),
-              child: Column(children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: const BorderRadius.vertical(top: Radius.circular(14))),
-                  child: Row(children: <Widget>[
-                    Icon(kMkStageIcons[st], color: color, size: 18),
-                    const SizedBox(width: 6),
-                    Text(kMkStageLabels[st]!, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
-                    const Spacer(),
-                    Text(toFaDigits('${col.length}'), style: TextStyle(color: color, fontWeight: FontWeight.bold)),
-                  ]),
-                ),
-                Expanded(
-                  child: ListView(padding: const EdgeInsets.all(8), children: <Widget>[
-                    for (final Map<String, dynamic> l in col)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: LongPressDraggable<String>(
-                          data: '${l['uid']}',
-                          feedback: Material(elevation: 6, borderRadius: BorderRadius.circular(12), child: SizedBox(width: 250, child: MkLeadTile(lead: l, compact: true))),
-                          childWhenDragging: Opacity(opacity: 0.35, child: MkLeadTile(lead: l, compact: true)),
-                          child: MkLeadTile(lead: l, compact: true, onTap: () => onOpen('${l['uid']}')),
-                        ),
-                      ),
-                  ]),
-                ),
-              ]),
-            );
-          },
+    final TargetPlatform tp = Theme.of(context).platform;
+    final bool mouse = tp == TargetPlatform.windows || tp == TargetPlatform.linux || tp == TargetPlatform.macOS;
+    return Column(children: <Widget>[
+      if (!mouse && MkStore.I.canEntry)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+          child: Text('برای جابه‌جایی، روی کارت نگه دارید و به ستون دیگر بکشید.', style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
         ),
+      Expanded(
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerMove: (PointerMoveEvent e) => _px = e.position.dx,
+          child: ListView(controller: _sc, scrollDirection: Axis.horizontal, padding: const EdgeInsets.all(10), children: <Widget>[
+            for (final String st in kMkStages) _column(st, mouse),
+          ]),
+        ),
+      ),
     ]);
   }
+
+  Widget _column(String st, bool mouse) {
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (DragTargetDetails<String> d) => MkStore.I.canEntry,
+      onAcceptWithDetails: (DragTargetDetails<String> d) => _drop(d.data, st),
+      builder: (BuildContext c, List<String?> cand, List<dynamic> rej) {
+        final List<Map<String, dynamic>> col = widget.leads.where((Map<String, dynamic> l) => '${l['stage'] ?? 'lead'}' == st).toList();
+        final Color color = kMkStageColors[st] ?? Colors.grey;
+        return Container(
+          width: 270,
+          margin: const EdgeInsets.only(left: 10),
+          decoration: BoxDecoration(
+            color: cand.isNotEmpty ? color.withValues(alpha: 0.10) : Theme.of(c).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: cand.isNotEmpty ? color : Colors.transparent, width: 1.5),
+          ),
+          child: Column(children: <Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: const BorderRadius.vertical(top: Radius.circular(14))),
+              child: Row(children: <Widget>[
+                Icon(kMkStageIcons[st], color: color, size: 18),
+                const SizedBox(width: 6),
+                Text(kMkStageLabels[st]!, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+                const Spacer(),
+                Text(toFaDigits('${col.length}'), style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+              ]),
+            ),
+            Expanded(
+              child: ListView(padding: const EdgeInsets.all(8), children: <Widget>[
+                for (final Map<String, dynamic> l in col) Padding(padding: const EdgeInsets.only(bottom: 6), child: _card(l, mouse)),
+              ]),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
+  // ماوس (ویندوز/مک/لینوکس) ⇒ کشیدن فوری؛ لمسی ⇒ نگه‌داشتن و کشیدن (تا با پیمایش صفحه قاطی نشود)
+  Widget _card(Map<String, dynamic> l, bool mouse) {
+    final String uid = '${l['uid']}';
+    final Widget feedback = Material(elevation: 6, borderRadius: BorderRadius.circular(12), child: SizedBox(width: 250, child: MkLeadTile(lead: l, compact: true)));
+    final Widget ghost = Opacity(opacity: 0.35, child: MkLeadTile(lead: l, compact: true));
+    final Widget child = MkLeadTile(lead: l, compact: true, onTap: () => widget.onOpen(uid));
+    if (mouse) {
+      return Draggable<String>(data: uid, feedback: feedback, childWhenDragging: ghost, onDragStarted: _startScroll, onDragEnd: (_) => _stopScroll(), child: child);
+    }
+    return LongPressDraggable<String>(data: uid, feedback: feedback, childWhenDragging: ghost, onDragStarted: _startScroll, onDragEnd: (_) => _stopScroll(), child: child);
+  }
+}
+
+/// v96: انتقال به «فروش» بدون فرم اجباری. فقط مرحله عوض می‌شود؛ جزئیات (تن، مبلغ، …) با دکمهٔ «ثبت جزئیات» همین پیام یا از کارت مشتری ثبت می‌شود.
+/// تعداد فروش/تناژ/امتیاز از رکورد فروش حساب می‌شود، پس تا جزئیات ثبت نشود در آن‌ها نمی‌آید (قیف و نرخ تبدیل از مرحله حساب می‌شوند).
+Future<void> mkSetStageWon(BuildContext context, String leadUid) async {
+  final ScaffoldMessengerState sm = ScaffoldMessenger.of(context);
+  final NavigatorState nav = Navigator.of(context);
+  try {
+    await MkStore.I.changeStage(leadUid, 'won');
+  } catch (e) {
+    sm.showSnackBar(SnackBar(content: Text(mkErr(e))));
+    return;
+  }
+  sm.showSnackBar(SnackBar(
+    content: const Text('مشتری به «فروش» رفت. جزئیات فروش را هر وقت خواستید ثبت کنید.'),
+    duration: const Duration(seconds: 8),
+    action: SnackBarAction(label: 'ثبت جزئیات', onPressed: () => nav.push(MaterialPageRoute<void>(builder: (_) => MkSaleFormScreen(leadUid: leadUid)))),
+  ));
 }
 
 Future<String?> mkAskLostReason(BuildContext context) => showDialog<String>(
@@ -436,7 +527,11 @@ class _MkLeadScreenState extends State<MkLeadScreen> {
   }
 
   Future<void> _stage(String st) async {
-    if (st == 'won') return _go(MkSaleFormScreen(leadUid: widget.uid));
+    if (st == 'won') {
+      await mkSetStageWon(context, widget.uid); // v96: بدون فرم اجباری
+      if (mounted) await _load();
+      return;
+    }
     String? reason;
     if (st == 'lost') {
       reason = await mkAskLostReason(context);
@@ -1519,14 +1614,53 @@ class MkAssignScreen extends StatefulWidget {
 }
 
 class _MkAssignScreenState extends State<MkAssignScreen> {
+  static List<(int, String)>? _cache; // v96: آخرین فهرستِ موفق سرور (تا بستن برنامه)
   List<(int, String)>? _staff;
+  String? _err;
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    mkStaffList().then((List<(int, String)> s) {
-      if (mounted) setState(() => _staff = <(int, String)>[(0, 'مالک'), ...s]);
+    _load();
+  }
+
+  // v96: گزارش سرور سنگین است و گاهی دیر/ناموفق می‌شد و فقط «مالک» می‌ماند. حالا: سرور ← آخرین فهرست موفق ← بازاریاب‌های شناخته‌شده از دادهٔ محلی؛ با پیام خطا و «تلاش دوباره»
+  Future<void> _load() async {
+    setState(() {
+      _staff = null;
+      _err = null;
     });
+    try {
+      final DateTime now = DateTime.now();
+      final Map<String, dynamic> r = await MkStore.I.report(now, now);
+      final List<(int, String)> s = <(int, String)>[
+        for (final dynamic x in (r['staff'] as List<dynamic>? ?? const <dynamic>[]))
+          if (x is Map && ((x['id'] as num?) ?? 0).toInt() > 0) (((x['id'] as num?) ?? 0).toInt(), '${x['name'] ?? ''}'),
+      ];
+      _cache = s;
+      if (mounted) setState(() => _staff = <(int, String)>[(0, 'مالک'), ...s]);
+    } catch (e) {
+      final List<(int, String)> fb = _cache ?? await MkStore.I.localStaff();
+      if (mounted) {
+        setState(() {
+          _err = mkErr(e);
+          _staff = <(int, String)>[(0, 'مالک'), ...fb];
+        });
+      }
+    }
+  }
+
+  Future<void> _pick(int id, String name) async {
+    setState(() => _busy = true);
+    try {
+      await MkStore.I.assign(widget.leadUid, id, name);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      snack(context, mkErr(e));
+    }
   }
 
   @override
@@ -1541,16 +1675,29 @@ class _MkAssignScreenState extends State<MkAssignScreen> {
                 padding: EdgeInsets.all(14),
                 child: Text('امتیاز کارهای گذشته با همان کسی می‌ماند که انجامشان داده؛ از این به بعد کارت مال مسئول تازه است و بازاریاب قبلی دیگر آن را نمی‌بیند.'),
               ),
+              if (_err != null)
+                Card(
+                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+                      Text('فهرست کامل بازاریاب‌ها از سرور دریافت نشد ($_err). ممکن است همهٔ بازاریاب‌ها در این فهرست نباشند.'),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('تلاش دوباره')),
+                    ]),
+                  ),
+                )
+              else if (_staff!.length <= 1)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  child: Text('هیچ بازاریاب دیگری پیدا نشد. کاربر باید فعال باشد و در «دسترسی‌ها» مجوز «بازاریابی: ثبت مشتری، پیگیری و فروش خود» را داشته باشد.'),
+                ),
               for (final (int, String) s in _staff!)
                 ListTile(
                   leading: Icon(s.$1 == cur ? Icons.radio_button_checked : Icons.radio_button_off),
                   title: Text(s.$2),
-                  onTap: s.$1 == cur
-                      ? null
-                      : () async {
-                          await MkStore.I.assign(widget.leadUid, s.$1, s.$2);
-                          if (context.mounted) Navigator.pop(context);
-                        },
+                  onTap: (s.$1 == cur || _busy) ? null : () => _pick(s.$1, s.$2),
                 ),
             ]),
     );
