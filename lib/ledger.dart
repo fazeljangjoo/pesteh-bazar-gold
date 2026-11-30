@@ -395,6 +395,11 @@ Future<List<DueItem>> loadDues({bool includePaid = false}) async {
         e.value.cons.fold<int>(0, (int n, StlCons c) => n + c.q4);
     if (used > 0) usedByDoc[e.key] = used;
   }
+  for (final XchMove m in stl.xmoves) {
+    if (!m.isSettle || m.docId == null) continue;
+    final String key = stlDocKey(m.docType == 'sale' ? 'sale' : 'purchase', m.docId!);
+    usedByDoc[key] = (usedByDoc[key] ?? 0) + stlQ4(m.amountCcy);
+  }
   if (usedByDoc.isNotEmpty) {
     final Map<int, DueItem> reduced = <int, DueItem>{};
     for (final MapEntry<String, int> entry in usedByDoc.entries) {

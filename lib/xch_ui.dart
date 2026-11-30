@@ -740,12 +740,11 @@ class _XchMoveFormState extends State<XchMoveForm> {
               if (_stlOn && widget.existing == null)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
-                  child: Text('واریز طرف‌حساب به صراف، یا پرداخت صراف به طرف‌حساب، از «پرداخت و وصول» (شناسنامه) ثبت می‌شود؛ اینجا فقط تسویهٔ خود صراف با ما.',
+                  child: Text('از همین صفحه می‌توانید هر دو سوی پرداخت را به فاکتور طرف‌حساب وصل کنید: «مشتری به صراف پرداخت کرد» برای کاهش ماندهٔ فروش، و «صراف به فروشنده پرداخت کرد» برای کاهش ماندهٔ خرید. اگر هر دو رخ داده، هر دو حرکت را جداگانه ثبت کنید تا ماندهٔ صراف و دو طرف‌حساب درست بماند؛ همان رویداد را در شناسنامه دوباره ثبت نکنید.',
                       style: TextStyle(fontSize: 12)),
                 ),
               Wrap(spacing: 6, runSpacing: 6, children: <Widget>[
                 for (final MapEntry<String, String> e in kXchKindsFa.entries)
-                  if (!(_stlOn && widget.existing == null && (e.key == 'cust_paid' || e.key == 'paid_seller')))
                   ChoiceChip(
                     label: Text(e.value),
                     selected: _kind == e.key,
