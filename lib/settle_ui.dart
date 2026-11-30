@@ -387,6 +387,17 @@ Future<void> showDocTrails(BuildContext context,
                   'ماندهٔ باز این فاکتور',
                   stlAmount(
                       st.docs[k]!.ccy, (st.match.docs[k]?.open4 ?? 0) / kQ)),
+            if (legacy != null)
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context,
+                      MaterialPageRoute<void>(builder: (_) => legacy()));
+                },
+                icon: const Icon(Icons.event_note_outlined),
+                label: Text(
+                    'افزودن یا مدیریت سررسیدهای ${isPurchase ? 'پرداخت' : 'وصول'} این فاکتور'),
+              ),
             if (legacy != null &&
                 (st.docs[k]?.pre4 ?? 0) >
                     0) // v94: ردیف‌های روش قدیم فقط برای دیدن/اصلاح
