@@ -134,10 +134,37 @@ class MkStore {
         uid: saleUid, patch: true); // فقط وضعیت ⇒ تغییر تازه‌تر بازاریاب (مثلاً تناژ) بازنویسی نمی‌شود
   }
 
+  /// v96: بازاریاب‌هایی که از دادهٔ محلی (مسئول مشتری‌ها و انجام‌دهندهٔ پیگیری/فروش) شناخته می‌شوند؛ جایگزین وقتی گزارش سرور در دسترس نیست. مالک (۰) جدا اضافه می‌شود.
+  Future<List<(int, String)>> localStaff() async {
+    final Map<int, String> m = <int, String>{};
+    void add(Object? id, Object? name) {
+      final int i = _int(id);
+      final String n = '${name ?? ''}'.trim();
+      if (i > 0 && n.isNotEmpty) m.putIfAbsent(i, () => n);
+    }
+    for (final Map<String, dynamic> l in await EntityStore.I.list(leadsE)) {
+      add(l['owner_staff_id'], l['owner_name']);
+    }
+    for (final Map<String, dynamic> a in await EntityStore.I.list(actsE)) {
+      add(a['staff_id'], a['staff_name']);
+    }
+    for (final Map<String, dynamic> x in await EntityStore.I.list(salesE)) {
+      add(x['staff_id'], x['staff_name']);
+    }
+    return <(int, String)>[for (final MapEntry<int, String> e in m.entries) (e.key, e.value)];
+  }
+
   /// سپردن مشتری به بازاریاب دیگر (فقط مدیر).
   Future<void> assign(String leadUid, int staffId, String staffName) async {
     final Map<String, dynamic>? l = await lead(leadUid);
-    await EntityStore.I.save(leadsE, <String, dynamic>{'owner_staff_id': staffId, 'owner_name': staffName, 'prev_owner_staff_id': _int(l?['owner_staff_id'])}, uid: leadUid, patch: true);
+    // v96: کارت قدیمی/واردشده ممکن است مسئول نداشته باشد (owner_staff_id = null) ⇒ _int آن را ‎-1 می‌کرد و اعتبارسنجی «مسئول قبلی ≥ ۰» سپردن را بی‌صدا رد می‌کرد؛ حالا فقط وقتی مسئول قبلی هست فرستاده می‌شود (سرور خودش مسئول قبلی را می‌نویسد)
+    final Object? po = l?['owner_staff_id'];
+    final int prev = _int(po);
+    await EntityStore.I.save(leadsE, <String, dynamic>{
+      'owner_staff_id': staffId,
+      'owner_name': staffName,
+      if (po != null && prev >= 0) 'prev_owner_staff_id': prev,
+    }, uid: leadUid, patch: true);
   }
 
   Future<void> saveTarget(int staffId, String month, Map<String, dynamic> values) async {
