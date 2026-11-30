@@ -7,7 +7,8 @@ import 'db.dart';
 
 /// Bump when [kEntityRegistry] changes in a way the server must know about (informational; the server
 /// stays the authority: only entities it exports/lists are shown, see [EntityStore.visibleNames]).
-const int kEntityRegistryVersion = 7; // v94: mix_processes (کوت در جریان، همگام بین دستگاه‌ها) // v92: settlements (شناسنامهٔ پرداخت/وصول) + xch_moves.links // v91 p5: xch_moves (صراف) // v90: mk_* (بازاریابی بین‌المللی) // S5.T1: lot_intakes / lot_intake_pcts / pct_defs (اتاق انس)؛ v79: crack_lines
+const int kEntityRegistryVersion =
+    8; // v97: payment_batches (فهرست دستور با پیوند شناسنامهٔ اجرا) // v94: mix_processes (کوت در جریان) // v92: settlements + xch_moves.links // v91 p5: xch_moves // v90: mk_* // S5.T1: lot_intakes / lot_intake_pcts / pct_defs؛ v79: crack_lines
 
 /// One field of an entity (mirrors a column spec of `server/backend/api/entities.php`).
 /// type: string | text | int | bigint | decimal | bool | date | datetime | enum | ref | json
@@ -100,7 +101,8 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'خط شکست',
     <EntityField>[
       EntityField('name', 'نام خط', 'string', required: true, max: 100),
-      EntityField('loss_gram', 'گرم پرتی', 'decimal', required: true, vmin: 0, vmax: 1000, scale: 2),
+      EntityField('loss_gram', 'گرم پرتی', 'decimal',
+          required: true, vmin: 0, vmax: 1000, scale: 2),
       EntityField('active', 'فعال', 'bool', defaultValue: true),
     ],
     search: <String>['name'],
@@ -157,10 +159,16 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'crm_notes',
     'یادداشت ارتباط با طرف‌حساب',
     <EntityField>[
-      EntityField('party', 'طرف‌حساب', 'string', required: true, max: 150, party: true),
+      EntityField('party', 'طرف‌حساب', 'string',
+          required: true, max: 150, party: true),
       EntityField('kind', 'نوع', 'enum',
           values: <String>['call', 'visit', 'message', 'other'],
-          valueLabels: <String, String>{'call': 'تماس', 'visit': 'بازدید', 'message': 'پیام', 'other': 'سایر'},
+          valueLabels: <String, String>{
+            'call': 'تماس',
+            'visit': 'بازدید',
+            'message': 'پیام',
+            'other': 'سایر'
+          },
           defaultValue: 'other'),
       EntityField('text', 'متن', 'text', required: true, max: 5000),
       EntityField('date', 'تاریخ', 'date'),
@@ -175,7 +183,8 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'crm_tasks',
     'پیگیری طرف‌حساب',
     <EntityField>[
-      EntityField('party', 'طرف‌حساب', 'string', required: true, max: 150, party: true),
+      EntityField('party', 'طرف‌حساب', 'string',
+          required: true, max: 150, party: true),
       EntityField('due_at', 'موعد پیگیری', 'datetime'),
       EntityField('text', 'شرح', 'string', required: true, max: 500),
       EntityField('done', 'انجام شد', 'bool', defaultValue: false),
@@ -250,7 +259,8 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('account_no', 'شمارهٔ حساب', 'string', max: 40),
       EntityField('iban', 'شبا', 'string', max: 34),
       EntityField('ccy', 'ارز', 'string', max: 8, defaultValue: 'IRR'),
-      EntityField('opening_balance', 'مانده اول دوره', 'bigint', money: true, defaultValue: 0),
+      EntityField('opening_balance', 'مانده اول دوره', 'bigint',
+          money: true, defaultValue: 0),
       EntityField('active', 'فعال', 'bool', defaultValue: true),
     ],
     search: <String>['name', 'bank_name', 'account_no', 'iban'],
@@ -264,13 +274,18 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'هزینه‌های عمومی',
     <EntityField>[
       EntityField('date', 'تاریخ', 'date', required: true),
-      EntityField('amount', 'مبلغ', 'bigint', required: true, vmin: 1, money: true),
+      EntityField('amount', 'مبلغ', 'bigint',
+          required: true, vmin: 1, money: true),
       EntityField('category', 'دسته', 'string', max: 100),
       EntityField('account_code', 'کد حساب هزینه', 'string', max: 20),
       EntityField('cost_center', 'مرکز هزینه', 'ref', ref: 'cost_centers'),
       EntityField('payer', 'پرداخت از', 'enum',
           values: <String>['cash', 'bank', 'credit'],
-          valueLabels: <String, String>{'cash': 'صندوق', 'bank': 'بانک', 'credit': 'نسیه'},
+          valueLabels: <String, String>{
+            'cash': 'صندوق',
+            'bank': 'بانک',
+            'credit': 'نسیه'
+          },
           defaultValue: 'cash'),
       EntityField('cash_box', 'صندوق', 'ref', ref: 'cash_boxes'),
       EntityField('bank_account', 'حساب بانکی', 'ref', ref: 'bank_accounts'),
@@ -288,10 +303,14 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'برداشت/آورده صاحب سرمایه',
     <EntityField>[
       EntityField('date', 'تاریخ', 'date', required: true),
-      EntityField('amount', 'مبلغ', 'bigint', required: true, vmin: 1, money: true),
+      EntityField('amount', 'مبلغ', 'bigint',
+          required: true, vmin: 1, money: true),
       EntityField('kind', 'نوع', 'enum',
           values: <String>['draw', 'contribution'],
-          valueLabels: <String, String>{'draw': 'برداشت', 'contribution': 'آورده'},
+          valueLabels: <String, String>{
+            'draw': 'برداشت',
+            'contribution': 'آورده'
+          },
           defaultValue: 'draw'),
       EntityField('payer', 'از/به', 'enum',
           values: <String>['cash', 'bank'],
@@ -313,15 +332,22 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'حرکت صراف',
     <EntityField>[
       EntityField('date', 'تاریخ', 'date', required: true),
-      EntityField('kind', 'نوع', 'enum', required: true, values: <String>['cust_paid', 'paid_seller', 'xch_paid_us', 'we_paid_xch'], valueLabels: <String, String>{
+      EntityField('kind', 'نوع', 'enum', required: true, values: <String>[
+        'cust_paid',
+        'paid_seller',
+        'xch_paid_us',
+        'we_paid_xch'
+      ], valueLabels: <String, String>{
         'cust_paid': 'مشتری به صراف پرداخت کرد',
         'paid_seller': 'صراف به فروشنده پرداخت کرد',
         'xch_paid_us': 'صراف به ما پرداخت کرد',
         'we_paid_xch': 'ما به صراف پرداخت کردیم',
       }),
-      EntityField('exchanger', 'صراف', 'string', required: true, max: 150, party: true),
+      EntityField('exchanger', 'صراف', 'string',
+          required: true, max: 150, party: true),
       EntityField('party', 'طرف‌حساب', 'string', max: 150, party: true),
-      EntityField('doc_type', 'نوع فاکتور', 'enum', values: <String>['sale', 'purchase']),
+      EntityField('doc_type', 'نوع فاکتور', 'enum',
+          values: <String>['sale', 'purchase']),
       EntityField('doc_id', 'شمارهٔ فاکتور', 'bigint', vmin: 1),
       EntityField('ccy', 'ارز', 'string', required: true, max: 8),
       EntityField('amount_ccy', 'مبلغ ارزی', 'decimal', vmin: 0, scale: 4),
@@ -332,7 +358,8 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('cash_box', 'صندوق', 'ref', ref: 'cash_boxes'),
       EntityField('bank_account', 'حساب بانکی', 'ref', ref: 'bank_accounts'),
       EntityField('note', 'توضیح', 'string', max: 500),
-      EntityField('links', 'پیوند به واریزها', 'json', max: 20000), // v92: [{lot, amt}] لات‌هایی که اول بسته می‌شوند
+      EntityField('links', 'پیوند به واریزها', 'json',
+          max: 20000), // v92: [{lot, amt}] لات‌هایی که اول بسته می‌شوند
     ],
     search: <String>['exchanger', 'party', 'note'],
     listFields: <String>['date', 'exchanger', 'amount_ccy'],
@@ -362,15 +389,24 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'شناسنامهٔ پرداخت/وصول',
     <EntityField>[
       EntityField('date', 'تاریخ', 'date', required: true),
-      EntityField('dir', 'جهت', 'enum', required: true, values: <String>['recv', 'pay'], valueLabels: <String, String>{'recv': 'وصول', 'pay': 'پرداخت'}),
-      EntityField('party', 'طرف‌حساب', 'string', required: true, max: 150, party: true),
+      EntityField('dir', 'جهت', 'enum',
+          required: true,
+          values: <String>['recv', 'pay'],
+          valueLabels: <String, String>{'recv': 'وصول', 'pay': 'پرداخت'}),
+      EntityField('party', 'طرف‌حساب', 'string',
+          required: true, max: 150, party: true),
       EntityField('ccy', 'ارز', 'string', required: true, max: 8),
       EntityField('amount_ccy', 'مبلغ', 'decimal', vmin: 0, scale: 4),
-      EntityField('alloc_mode', 'روش تخصیص', 'enum', values: <String>['fifo', 'manual'], defaultValue: 'fifo'),
+      EntityField('alloc_mode', 'روش تخصیص', 'enum',
+          values: <String>['fifo', 'manual'], defaultValue: 'fifo'),
       EntityField('alloc', 'تخصیص', 'json', max: 60000),
       EntityField('legs', 'مراحل', 'json', required: true, max: 60000),
       EntityField('ref_no', 'شماره', 'string', max: 20),
       EntityField('note', 'توضیح', 'string', max: 500),
+      EntityField('batch_uid', 'فهرست دستور', 'ref', ref: 'payment_batches'),
+      EntityField('batch_line_uid', 'ردیف دستور', 'string', max: 36),
+      EntityField('due_table', 'جدول سررسید', 'string', max: 40),
+      EntityField('due_id', 'شناسهٔ سررسید', 'int', vmin: 0),
     ],
     search: <String>['party', 'ref_no', 'note'],
     listFields: <String>['date', 'party', 'amount_ccy'],
@@ -379,15 +415,55 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     permEdit: 'receipts.save',
     permDelete: 'receipts.save',
   ),
+  // v97 — دستور پرداخت/دریافت یک برنامهٔ اجرایی است؛ تا ثبت settlement هیچ اثر حسابداری ندارد.
+  'payment_batches': EntitySpec(
+    'payment_batches',
+    'فهرست دستور پرداخت/دریافت',
+    <EntityField>[
+      EntityField('title', 'عنوان', 'string', max: 150),
+      EntityField('date', 'تاریخ', 'date', required: true),
+      EntityField('dir', 'جهت', 'enum',
+          required: true,
+          values: <String>['recv', 'pay'],
+          valueLabels: <String, String>{'recv': 'وصول', 'pay': 'پرداخت'}),
+      EntityField('agent_kind', 'عامل اجرا', 'enum',
+          required: true,
+          values: <String>[
+            'self',
+            'party',
+            'xch'
+          ],
+          valueLabels: <String, String>{
+            'self': 'خودمان',
+            'party': 'طرف‌حساب',
+            'xch': 'صراف'
+          }),
+      EntityField('agent', 'نام عامل اجرا', 'string', max: 150),
+      EntityField('state', 'وضعیت فهرست', 'enum',
+          values: <String>['draft', 'sent', 'cancelled'],
+          defaultValue: 'draft'),
+      EntityField('lines', 'ردیف‌های دستور', 'json',
+          required: true, max: 500000),
+      EntityField('note', 'توضیح', 'string', max: 500),
+    ],
+    search: <String>['title', 'agent', 'note'],
+    orderCol: 'date',
+    permCreate: 'payments.save',
+    permEdit: 'payments.save',
+    permDelete: 'payments.save',
+    listFields: <String>['title', 'date', 'agent'],
+  ),
   'doc_sequences': EntitySpec(
     'doc_sequences',
     'شمارندهٔ اسناد',
     <EntityField>[
       EntityField('doc_type', 'نوع سند', 'string', required: true, max: 20),
-      EntityField('fy', 'سال مالی', 'int', vmin: 0, vmax: 9999, defaultValue: 0),
+      EntityField('fy', 'سال مالی', 'int',
+          vmin: 0, vmax: 9999, defaultValue: 0),
       EntityField('prefix', 'پیشوند', 'string', max: 12),
       EntityField('next_no', 'شمارهٔ بعدی', 'int', vmin: 1, defaultValue: 1),
-      EntityField('padding', 'تعداد ارقام', 'int', vmin: 0, vmax: 12, defaultValue: 5),
+      EntityField('padding', 'تعداد ارقام', 'int',
+          vmin: 0, vmax: 12, defaultValue: 5),
     ],
     search: <String>['doc_type', 'prefix'],
     listFields: <String>['doc_type', 'prefix'],
@@ -420,15 +496,25 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     <EntityField>[
       EntityField('category_id', 'دسته', 'int', vmin: 1),
       EntityField('type_name', 'نوع', 'string', max: 120),
-      EntityField('gross_kg', 'وزن کل (کیلو)', 'decimal', scale: 3, vmin: 0, vmax: 100000000),
-      EntityField('small_sacks', 'گونی کوچک', 'int', vmin: 0, vmax: 1000000, defaultValue: 0),
-      EntityField('large_sacks', 'گونی بزرگ', 'int', vmin: 0, vmax: 1000000, defaultValue: 0),
+      EntityField('gross_kg', 'وزن کل (کیلو)', 'decimal',
+          scale: 3, vmin: 0, vmax: 100000000),
+      EntityField('small_sacks', 'گونی کوچک', 'int',
+          vmin: 0, vmax: 1000000, defaultValue: 0),
+      EntityField('large_sacks', 'گونی بزرگ', 'int',
+          vmin: 0, vmax: 1000000, defaultValue: 0),
       EntityField('ounce', 'انس', 'decimal', scale: 3, vmin: 0, vmax: 100000),
       EntityField('gram', 'گرم', 'decimal', scale: 3, vmin: 0, vmax: 100),
       EntityField('owner_name', 'نام صاحب پسته', 'string', max: 150),
       EntityField('is_sample', 'نمونه', 'bool', defaultValue: false),
       EntityField('status', 'وضعیت', 'enum',
-          values: <String>['draft', 'submitted', 'returned', 'confirmed', 'rejected', 'sample_only'],
+          values: <String>[
+            'draft',
+            'submitted',
+            'returned',
+            'confirmed',
+            'rejected',
+            'sample_only'
+          ],
           valueLabels: <String, String>{
             'draft': 'پیش‌نویس',
             'submitted': 'ثبت‌شده',
@@ -460,10 +546,13 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'lot_intake_pcts',
     'درصد پذیرش',
     <EntityField>[
-      EntityField('intake_id', 'پذیرش', 'ref', ref: 'lot_intakes', required: true),
+      EntityField('intake_id', 'پذیرش', 'ref',
+          ref: 'lot_intakes', required: true),
       EntityField('def_key', 'نوع درصد', 'string', required: true, max: 32),
-      EntityField('pct', 'درصد', 'decimal', scale: 3, required: true, vmin: 0, vmax: 100),
-      EntityField('kernel_g', 'گرم مغز در ۱۰۰ گرم', 'decimal', scale: 3, vmin: 0, vmax: 100),
+      EntityField('pct', 'درصد', 'decimal',
+          scale: 3, required: true, vmin: 0, vmax: 100),
+      EntityField('kernel_g', 'گرم مغز در ۱۰۰ گرم', 'decimal',
+          scale: 3, vmin: 0, vmax: 100),
     ],
     search: <String>['def_key'],
     listFields: <String>['def_key', 'pct'],
@@ -480,7 +569,8 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('label', 'عنوان', 'string', required: true, max: 80),
       EntityField('active', 'فعال', 'bool', defaultValue: true),
       EntityField('sort', 'ترتیب', 'int', vmin: 0, vmax: 100000),
-      EntityField('pricing_allowed', 'قابل قیمت‌گذاری', 'bool', defaultValue: false),
+      EntityField('pricing_allowed', 'قابل قیمت‌گذاری', 'bool',
+          defaultValue: false),
     ],
     search: <String>['key', 'label'],
     listFields: <String>['label', 'key'],
@@ -499,14 +589,45 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('contact', 'شخص رابط', 'string', max: 120),
       EntityField('country', 'کشور', 'string', max: 2),
       EntityField('city', 'شهر', 'string', max: 80),
-      EntityField('phone', 'تلفن/واتساپ', 'string', max: 200), // v91: چند شماره در یک خانه
+      EntityField('phone', 'تلفن/واتساپ', 'string',
+          max: 200), // v91: چند شماره در یک خانه
       EntityField('email', 'ایمیل', 'string', max: 120),
-      EntityField('source', 'منبع', 'enum', values: <String>['expo', 'website', 'linkedin', 'b2b', 'referral', 'cold', 'social', 'other'], defaultValue: 'other'),
-      EntityField('source_detail', 'جزئیات منبع', 'string', max: 150), // v91: مثل «Gulfood 2026»
+      EntityField('source', 'منبع', 'enum',
+          values: <String>[
+            'expo',
+            'website',
+            'linkedin',
+            'b2b',
+            'referral',
+            'cold',
+            'social',
+            'other'
+          ],
+          defaultValue: 'other'),
+      EntityField('source_detail', 'جزئیات منبع', 'string',
+          max: 150), // v91: مثل «Gulfood 2026»
       EntityField('products', 'محصول مورد علاقه', 'string', max: 200),
-      EntityField('est_tons', 'حجم تخمینی (تن)', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('stage', 'مرحله', 'enum', values: <String>['lead', 'contacted', 'negotiation', 'proforma', 'won', 'lost'], defaultValue: 'lead'),
-      EntityField('lost_reason', 'دلیل از دست رفتن', 'enum', values: <String>['price', 'quality', 'competitor', 'no_reply', 'payment', 'shipping', 'other']),
+      EntityField('est_tons', 'حجم تخمینی (تن)', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('stage', 'مرحله', 'enum',
+          values: <String>[
+            'lead',
+            'contacted',
+            'negotiation',
+            'proforma',
+            'won',
+            'lost'
+          ],
+          defaultValue: 'lead'),
+      EntityField('lost_reason', 'دلیل از دست رفتن', 'enum', values: <String>[
+        'price',
+        'quality',
+        'competitor',
+        'no_reply',
+        'payment',
+        'shipping',
+        'other'
+      ]),
       EntityField('owner_staff_id', 'مسئول', 'int', vmin: 0),
       EntityField('owner_name', 'نام مسئول', 'string', max: 120),
       EntityField('prev_owner_staff_id', 'مسئول قبلی', 'int', vmin: 0),
@@ -529,9 +650,34 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('staff_id', 'بازاریاب', 'int', vmin: 0),
       EntityField('staff_name', 'نام بازاریاب', 'string', max: 120),
       EntityField('at', 'زمان', 'datetime', required: true),
-      EntityField('kind', 'نوع', 'enum', values: <String>['call', 'message', 'email', 'meeting', 'sample', 'proforma', 'note', 'stage'], defaultValue: 'call'),
-      EntityField('from_stage', 'از مرحله', 'enum', values: <String>['lead', 'contacted', 'negotiation', 'proforma', 'won', 'lost']),
-      EntityField('to_stage', 'به مرحله', 'enum', values: <String>['lead', 'contacted', 'negotiation', 'proforma', 'won', 'lost']),
+      EntityField('kind', 'نوع', 'enum',
+          values: <String>[
+            'call',
+            'message',
+            'email',
+            'meeting',
+            'sample',
+            'proforma',
+            'note',
+            'stage'
+          ],
+          defaultValue: 'call'),
+      EntityField('from_stage', 'از مرحله', 'enum', values: <String>[
+        'lead',
+        'contacted',
+        'negotiation',
+        'proforma',
+        'won',
+        'lost'
+      ]),
+      EntityField('to_stage', 'به مرحله', 'enum', values: <String>[
+        'lead',
+        'contacted',
+        'negotiation',
+        'proforma',
+        'won',
+        'lost'
+      ]),
       EntityField('result', 'نتیجه', 'string', max: 500),
     ],
     search: <String>['result'],
@@ -550,12 +696,15 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('staff_name', 'نام بازاریاب', 'string', max: 120),
       EntityField('date', 'تاریخ فروش', 'date', required: true),
       EntityField('tons', 'تناژ', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('deal_value', 'مبلغ قرارداد', 'decimal', scale: 2, vmin: 0, vmax: 1e13),
+      EntityField('deal_value', 'مبلغ قرارداد', 'decimal',
+          scale: 2, vmin: 0, vmax: 1e13),
       EntityField('ccy', 'ارز', 'string', max: 3),
       EntityField('product', 'محصول', 'string', max: 120),
       EntityField('collected', 'وصول شد', 'bool', defaultValue: false),
       EntityField('collected_at', 'تاریخ وصول', 'date'),
-      EntityField('status', 'وضعیت', 'enum', values: <String>['pending', 'confirmed', 'rejected'], defaultValue: 'pending'),
+      EntityField('status', 'وضعیت', 'enum',
+          values: <String>['pending', 'confirmed', 'rejected'],
+          defaultValue: 'pending'),
       EntityField('confirmed_by', 'تأییدکننده', 'string', max: 120),
       EntityField('confirmed_at', 'زمان تأیید', 'datetime'),
       EntityField('note', 'یادداشت', 'string', max: 500),
@@ -573,10 +722,14 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     <EntityField>[
       EntityField('staff_id', 'بازاریاب', 'int', vmin: 0, required: true),
       EntityField('month', 'ماه', 'string', max: 7, required: true),
-      EntityField('follow_ups', 'پیگیری', 'decimal', scale: 2, vmin: 0, vmax: 100000),
-      EntityField('new_leads', 'لید جدید', 'decimal', scale: 2, vmin: 0, vmax: 100000),
-      EntityField('negotiations', 'مذاکره', 'decimal', scale: 2, vmin: 0, vmax: 100000),
-      EntityField('proformas', 'پیش‌فاکتور', 'decimal', scale: 2, vmin: 0, vmax: 100000),
+      EntityField('follow_ups', 'پیگیری', 'decimal',
+          scale: 2, vmin: 0, vmax: 100000),
+      EntityField('new_leads', 'لید جدید', 'decimal',
+          scale: 2, vmin: 0, vmax: 100000),
+      EntityField('negotiations', 'مذاکره', 'decimal',
+          scale: 2, vmin: 0, vmax: 100000),
+      EntityField('proformas', 'پیش‌فاکتور', 'decimal',
+          scale: 2, vmin: 0, vmax: 100000),
       EntityField('sales', 'فروش', 'decimal', scale: 2, vmin: 0, vmax: 100000),
       EntityField('tons', 'تناژ', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
     ],
@@ -591,25 +744,44 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     'mk_settings',
     'تنظیمات بازاریابی',
     <EntityField>[
-      EntityField('w_lead', 'w_lead', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('w_negotiation', 'w_negotiation', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('w_proforma', 'w_proforma', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('w_sale', 'w_sale', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('w_ton', 'w_ton', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('w_collection', 'w_collection', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('no_sale_factor', 'no_sale_factor', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('per_sale_deduct', 'per_sale_deduct', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('stale_days', 'stale_days', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('p_lead', 'p_lead', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('p_contacted', 'p_contacted', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('p_negotiation', 'p_negotiation', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('p_proforma', 'p_proforma', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('t_follow_ups', 't_follow_ups', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('t_new_leads', 't_new_leads', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('t_negotiations', 't_negotiations', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('t_proformas', 't_proformas', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('t_sales', 't_sales', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
-      EntityField('t_tons', 't_tons', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('w_lead', 'w_lead', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('w_negotiation', 'w_negotiation', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('w_proforma', 'w_proforma', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('w_sale', 'w_sale', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('w_ton', 'w_ton', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('w_collection', 'w_collection', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('no_sale_factor', 'no_sale_factor', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('per_sale_deduct', 'per_sale_deduct', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('stale_days', 'stale_days', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('p_lead', 'p_lead', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('p_contacted', 'p_contacted', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('p_negotiation', 'p_negotiation', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('p_proforma', 'p_proforma', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('t_follow_ups', 't_follow_ups', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('t_new_leads', 't_new_leads', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('t_negotiations', 't_negotiations', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('t_proformas', 't_proformas', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('t_sales', 't_sales', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
+      EntityField('t_tons', 't_tons', 'decimal',
+          scale: 3, vmin: 0, vmax: 1000000),
     ],
     permCreate: 'marketing.manage',
     permEdit: 'marketing.manage',
@@ -657,8 +829,25 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
 
 /// v90: کلیدهای تنظیمات بازاریابی (آینهٔ pb_mk_default_settings)
 const List<String> kMkSettingKeys = <String>[
-  'w_lead', 'w_negotiation', 'w_proforma', 'w_sale', 'w_ton', 'w_collection', 'no_sale_factor', 'per_sale_deduct', 'stale_days',
-  'p_lead', 'p_contacted', 'p_negotiation', 'p_proforma', 't_follow_ups', 't_new_leads', 't_negotiations', 't_proformas', 't_sales', 't_tons',
+  'w_lead',
+  'w_negotiation',
+  'w_proforma',
+  'w_sale',
+  'w_ton',
+  'w_collection',
+  'no_sale_factor',
+  'per_sale_deduct',
+  'stale_days',
+  'p_lead',
+  'p_contacted',
+  'p_negotiation',
+  'p_proforma',
+  't_follow_ups',
+  't_new_leads',
+  't_negotiations',
+  't_proformas',
+  't_sales',
+  't_tons',
 ];
 
 /// Local mirror of generic entities (table `entity_rows`, one JSON blob per row) + offline queue hooks.
@@ -719,7 +908,8 @@ class EntityStore {
     }
   }
 
-  Future<bool> isVisible(String entity) async => (await visibleNames()).contains(entity);
+  Future<bool> isVisible(String entity) async =>
+      (await visibleNames()).contains(entity);
 
   // ======================= read =======================
 
@@ -738,23 +928,27 @@ class EntityStore {
 
   Future<Map<String, dynamic>?> get(String entity, String uid) async {
     final d = await AppDb.I.db;
-    final r = await d.query(table, where: 'entity=? AND uid=?', whereArgs: [entity, uid], limit: 1);
+    final r = await d.query(table,
+        where: 'entity=? AND uid=?', whereArgs: [entity, uid], limit: 1);
     return r.isEmpty ? null : _decode(r.first);
   }
 
   /// All rows of [entity], filtered by [q] over the spec's search fields, ordered per the spec.
-  Future<List<Map<String, dynamic>>> list(String entity, {String q = ''}) async {
+  Future<List<Map<String, dynamic>>> list(String entity,
+      {String q = ''}) async {
     final spec = kEntityRegistry[entity];
     if (spec == null) return <Map<String, dynamic>>[];
     final d = await AppDb.I.db;
-    final rows = await d.query(table, where: 'entity=?', whereArgs: [entity], orderBy: 'rowid DESC');
+    final rows = await d.query(table,
+        where: 'entity=?', whereArgs: [entity], orderBy: 'rowid DESC');
     var out = rows.map(_decode).toList();
     final needle = q.trim().toLowerCase();
     if (needle.isNotEmpty && spec.search.isNotEmpty) {
       out = out.where((m) {
         for (final k in spec.search) {
           final v = m[k];
-          if (v != null && v.toString().toLowerCase().contains(needle)) return true;
+          if (v != null && v.toString().toLowerCase().contains(needle))
+            return true;
         }
         return false;
       }).toList();
@@ -781,23 +975,31 @@ class EntityStore {
   /// Client-side validation mirroring the server rules. Returns a Persian message or null when OK.
   /// [existing] = stored row when [data] is a partial update: a required field that [data] does not touch is
   /// checked against the stored value (like the server's pb_entity_validate). Clearing it is still an error.
-  String? validate(EntitySpec spec, Map<String, dynamic> data, {Map<String, dynamic>? existing}) {
+  String? validate(EntitySpec spec, Map<String, dynamic> data,
+      {Map<String, dynamic>? existing}) {
     bool blank(Object? v) => v == null || (v is String && v.trim().isEmpty);
     for (final f in spec.fields) {
       final v = data[f.key];
       final empty = blank(v);
       if (empty) {
-        if (f.required && !(existing != null && !data.containsKey(f.key) && !blank(existing[f.key]))) return '«${f.label}» الزامی است';
+        if (f.required &&
+            !(existing != null &&
+                !data.containsKey(f.key) &&
+                !blank(existing[f.key]))) return '«${f.label}» الزامی است';
         continue;
       }
       if (f.type == 'string' || f.type == 'text') {
         final mx = f.max ?? (f.type == 'string' ? 255 : 20000);
-        if (v.toString().trim().length > mx) return '«${f.label}» حداکثر $mx حرف می‌تواند باشد';
+        if (v.toString().trim().length > mx)
+          return '«${f.label}» حداکثر $mx حرف می‌تواند باشد';
       } else if (f.isNumeric) {
         if (v is! num) return '«${f.label}» باید عدد باشد';
-        if (f.vmin != null && v < f.vmin!) return '«${f.label}» نمی‌تواند کمتر از ${f.vmin} باشد';
-        if (f.vmax != null && v > f.vmax!) return '«${f.label}» نمی‌تواند بیشتر از ${f.vmax} باشد';
-        if (f.type != 'decimal' && v is double && v != v.roundToDouble()) return '«${f.label}» باید عدد صحیح باشد';
+        if (f.vmin != null && v < f.vmin!)
+          return '«${f.label}» نمی‌تواند کمتر از ${f.vmin} باشد';
+        if (f.vmax != null && v > f.vmax!)
+          return '«${f.label}» نمی‌تواند بیشتر از ${f.vmax} باشد';
+        if (f.type != 'decimal' && v is double && v != v.roundToDouble())
+          return '«${f.label}» باید عدد صحیح باشد';
       } else if (f.type == 'enum') {
         if (!f.values.contains(v)) return '«${f.label}» نامعتبر است';
       }
@@ -837,7 +1039,8 @@ class EntityStore {
   /// Save (create when [uid] is null). Returns the row uid. Throws [ArgumentError] with a Persian message
   /// when validation fails. The row is stored locally at once and queued for the server.
   /// [patch] = true ⇒ فقط همین فیلدها برای سرور فرستاده می‌شوند (نه کل ردیف محلی)؛ برای تغییر یک وضعیت بدون بازنویسی تغییرات تازه‌تر دیگران.
-  Future<String> save(String entity, Map<String, dynamic> data, {String? uid, bool patch = false}) async {
+  Future<String> save(String entity, Map<String, dynamic> data,
+      {String? uid, bool patch = false}) async {
     final spec = kEntityRegistry[entity];
     if (spec == null) throw ArgumentError('بخش نامعتبر است');
     final clean = _clean(spec, data);
@@ -845,12 +1048,14 @@ class EntityStore {
     final d = await AppDb.I.db;
     final now = DateTime.now().toIso8601String();
     await d.transaction((t) async {
-      final ex = await t.query(table, where: 'entity=? AND uid=?', whereArgs: [entity, id], limit: 1);
+      final ex = await t.query(table,
+          where: 'entity=? AND uid=?', whereArgs: [entity, id], limit: 1);
       var merged = <String, dynamic>{};
       var rev = 0;
       String? created = now;
       if (ex.isNotEmpty) {
-        merged = Map<String, dynamic>.from(jsonDecode(ex.first['data'] as String) as Map);
+        merged = Map<String, dynamic>.from(
+            jsonDecode(ex.first['data'] as String) as Map);
         rev = (ex.first['rev'] as num?)?.toInt() ?? 0;
         created = ex.first['created_at'] as String?;
       } else {
@@ -860,7 +1065,8 @@ class EntityStore {
         }
       }
       // v90: یک ردیف موجود با چند فیلد (تغییر مرحله، تأیید فروش، سپردن) ⇒ فیلدهای الزامیِ دست‌نخورده از ردیف ذخیره‌شده؛ خطا ⇒ تراکنش برمی‌گردد
-      final err = validate(spec, clean, existing: ex.isNotEmpty ? merged : null);
+      final err =
+          validate(spec, clean, existing: ex.isNotEmpty ? merged : null);
       if (err != null) throw ArgumentError(err);
       merged.addAll(clean);
       await t.insert(
@@ -875,8 +1081,15 @@ class EntityStore {
           },
           conflictAlgorithm: ConflictAlgorithm.replace);
       // send the full merged state (last write wins) · v90: patch ⇒ فقط فیلدهای تغییرکرده
-      final payload = <String, dynamic>{'entity': entity, 'uid': id, 'data': merged};
-      await _upsertSaveOp(t, id, payload, patch: (patch && ex.isNotEmpty) ? <String, dynamic>{'entity': entity, 'uid': id, 'data': clean} : null);
+      final payload = <String, dynamic>{
+        'entity': entity,
+        'uid': id,
+        'data': merged
+      };
+      await _upsertSaveOp(t, id, payload,
+          patch: (patch && ex.isNotEmpty)
+              ? <String, dynamic>{'entity': entity, 'uid': id, 'data': clean}
+              : null);
     });
     AppDb.I.version.value++;
     return id;
@@ -885,15 +1098,22 @@ class EntityStore {
   Future<void> delete(String entity, String uid) async {
     final d = await AppDb.I.db;
     await d.transaction((t) async {
-      final ex = await t.query(table, columns: ['rev'], where: 'entity=? AND uid=?', whereArgs: [entity, uid], limit: 1);
+      final ex = await t.query(table,
+          columns: ['rev'],
+          where: 'entity=? AND uid=?',
+          whereArgs: [entity, uid],
+          limit: 1);
       if (ex.isEmpty) return;
       final rev = (ex.first['rev'] as num?)?.toInt() ?? 0;
-      await t.delete(table, where: 'entity=? AND uid=?', whereArgs: [entity, uid]);
+      await t
+          .delete(table, where: 'entity=? AND uid=?', whereArgs: [entity, uid]);
       await t.delete('sync_ops',
-          where: "action='entity.save' AND state='pending' AND payload LIKE ?", whereArgs: ['%"uid":"$uid"%']);
+          where: "action='entity.save' AND state='pending' AND payload LIKE ?",
+          whereArgs: ['%"uid":"$uid"%']);
       // rev 0 = the server never confirmed it; an in-flight save is handled in [onSaved]
       if (rev > 0) {
-        await AppDb.I.entityEnqueue(t, 'entity.delete', {'entity': entity, 'uid': uid});
+        await AppDb.I
+            .entityEnqueue(t, 'entity.delete', {'entity': entity, 'uid': uid});
       }
     });
     AppDb.I.version.value++;
@@ -921,14 +1141,17 @@ class EntityStore {
   }
 
   /// [patch]: فقط وقتی عملیات ذخیرهٔ دیگری برای همین ردیف در صف نیست فرستاده می‌شود (وگرنه کل ردیف تا داده‌های آن عملیات گم نشود).
-  Future<void> _upsertSaveOp(DatabaseExecutor t, String uid, Map<String, dynamic> payload, {Map<String, dynamic>? patch}) async {
+  Future<void> _upsertSaveOp(
+      DatabaseExecutor t, String uid, Map<String, dynamic> payload,
+      {Map<String, dynamic>? patch}) async {
     final ex = await t.query('sync_ops',
         columns: ['seq'],
         where: "action='entity.save' AND state='pending' AND payload LIKE ?",
         whereArgs: ['%"uid":"$uid"%'],
         limit: 1);
     if (ex.isNotEmpty) {
-      await AppDb.I.entityUpdateOp(t, (ex.first['seq'] as num).toInt(), payload);
+      await AppDb.I
+          .entityUpdateOp(t, (ex.first['seq'] as num).toInt(), payload);
     } else {
       await AppDb.I.entityEnqueue(t, 'entity.save', patch ?? payload);
     }
@@ -938,7 +1161,8 @@ class EntityStore {
 
   /// Called by SyncService after the server accepted an `entity.save`. Stores the server revision.
   /// If the user deleted the row meanwhile, a delete op is queued so the server copy goes too.
-  Future<void> onSaved(Map<String, dynamic> payload, Map<String, dynamic>? response) async {
+  Future<void> onSaved(
+      Map<String, dynamic> payload, Map<String, dynamic>? response) async {
     final entity = payload['entity'];
     final uid = payload['uid'];
     if (entity is! String || uid is! String) return;
@@ -946,13 +1170,19 @@ class EntityStore {
     final srvRev = item is Map ? (item['rev'] as num?)?.toInt() : null;
     final d = await AppDb.I.db;
     await d.transaction((t) async {
-      final ex = await t.query(table, columns: ['rev'], where: 'entity=? AND uid=?', whereArgs: [entity, uid], limit: 1);
+      final ex = await t.query(table,
+          columns: ['rev'],
+          where: 'entity=? AND uid=?',
+          whereArgs: [entity, uid],
+          limit: 1);
       if (ex.isEmpty) {
-        await AppDb.I.entityEnqueue(t, 'entity.delete', {'entity': entity, 'uid': uid});
+        await AppDb.I
+            .entityEnqueue(t, 'entity.delete', {'entity': entity, 'uid': uid});
         return;
       }
       if (srvRev != null) {
-        await t.update(table, {'rev': srvRev}, where: 'entity=? AND uid=?', whereArgs: [entity, uid]);
+        await t.update(table, {'rev': srvRev},
+            where: 'entity=? AND uid=?', whereArgs: [entity, uid]);
       }
     });
   }
@@ -960,7 +1190,9 @@ class EntityStore {
   /// Replaces local rows with the server snapshot (`backup.export` -> `entities`), inside the caller's
   /// transaction. [entities] = {entity: [rawRow,...]}. Only entities present in the map are replaced
   /// (all local rows are dropped first when [discardAll]). Records which entities the server exposes.
-  static Future<void> applySnapshot(DatabaseExecutor t, Map<String, dynamic> entities, {bool discardAll = false}) async {
+  static Future<void> applySnapshot(
+      DatabaseExecutor t, Map<String, dynamic> entities,
+      {bool discardAll = false}) async {
     if (discardAll) {
       await t.delete(table);
     }
@@ -969,12 +1201,14 @@ class EntityStore {
       final name = e.key;
       visible.add(name);
       final spec = kEntityRegistry[name];
-      if (spec == null) continue; // newer server entity this app version does not know: ignore
+      if (spec == null)
+        continue; // newer server entity this app version does not know: ignore
       await t.delete(table, where: 'entity=?', whereArgs: [name]);
       final rows = e.value;
       if (rows is! List) continue;
       final b = t.batch();
-      var maxRev = 0; // S7: مکان‌نمای دلتا = بیشترین rev دیده‌شده (حتی ردیف‌های حذف‌شده)
+      var maxRev =
+          0; // S7: مکان‌نمای دلتا = بیشترین rev دیده‌شده (حتی ردیف‌های حذف‌شده)
       for (final raw in rows) {
         if (raw is! Map) continue;
         final rv = int.tryParse('${raw['rev']}') ?? 0;
@@ -999,9 +1233,11 @@ class EntityStore {
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await b.commit(noResult: true);
-      await t.insert('meta', {'k': '$_kCursorPrefix$name', 'v': '$maxRev'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await t.insert('meta', {'k': '$_kCursorPrefix$name', 'v': '$maxRev'},
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
-    await t.insert('meta', {'k': _kVisibleKey, 'v': jsonEncode(visible)}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await t.insert('meta', {'k': _kVisibleKey, 'v': jsonEncode(visible)},
+        conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   // ======================= S7: دلتا (entity.changes) =======================
@@ -1014,7 +1250,8 @@ class EntityStore {
     final v = int.tryParse(raw ?? '');
     if (v != null) return v;
     final d = await AppDb.I.db;
-    final r = await d.rawQuery('SELECT MAX(rev) AS m FROM $table WHERE entity=?', [entity]);
+    final r = await d
+        .rawQuery('SELECT MAX(rev) AS m FROM $table WHERE entity=?', [entity]);
     return r.isEmpty ? 0 : ((r.first['m'] as num?)?.toInt() ?? 0);
   }
 
@@ -1034,12 +1271,19 @@ class EntityStore {
         if (uid is! String || uid.isEmpty) continue;
         final rv = int.tryParse('${raw['rev']}') ?? 0;
         if (rv > top) top = rv;
-        if (raw['deleted_at'] != null || raw['deleted'] == true) { // v90: entity.changes کلید «deleted» (بولی) می‌فرستد، نه deleted_at
-          changed += await t.delete(table, where: 'entity=? AND uid=?', whereArgs: [entity, uid]);
+        if (raw['deleted_at'] != null || raw['deleted'] == true) {
+          // v90: entity.changes کلید «deleted» (بولی) می‌فرستد، نه deleted_at
+          changed += await t.delete(table,
+              where: 'entity=? AND uid=?', whereArgs: [entity, uid]);
           continue;
         }
-        final ex = await t.query(table, columns: ['rev'], where: 'entity=? AND uid=?', whereArgs: [entity, uid], limit: 1);
-        if (ex.isNotEmpty && ((ex.first['rev'] as num?)?.toInt() ?? 0) > rv) continue; // محلیِ جدیدتر (تازه ذخیره‌شده)
+        final ex = await t.query(table,
+            columns: ['rev'],
+            where: 'entity=? AND uid=?',
+            whereArgs: [entity, uid],
+            limit: 1);
+        if (ex.isNotEmpty && ((ex.first['rev'] as num?)?.toInt() ?? 0) > rv)
+          continue; // محلیِ جدیدتر (تازه ذخیره‌شده)
         final data = <String, dynamic>{};
         for (final f in spec.fields) {
           data[f.key] = _fromServer(f, raw[f.key]);
@@ -1057,7 +1301,8 @@ class EntityStore {
             conflictAlgorithm: ConflictAlgorithm.replace);
         changed++;
       }
-      await t.insert('meta', {'k': '$_kCursorPrefix$entity', 'v': '$top'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await t.insert('meta', {'k': '$_kCursorPrefix$entity', 'v': '$top'},
+          conflictAlgorithm: ConflictAlgorithm.replace);
     });
     if (changed > 0) AppDb.I.version.value++;
     return changed;

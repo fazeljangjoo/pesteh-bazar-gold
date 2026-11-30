@@ -13,7 +13,8 @@ const int kQ = 10000;
 
 int stlQ4(num v) => (v * kQ).round();
 
-double _d(Object? v) => v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
+double _d(Object? v) =>
+    v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
 
 /// round(total × part / whole) — همان pb_stl_share
 int stlShare(int total, int part, int whole) {
@@ -23,11 +24,14 @@ int stlShare(int total, int part, int whole) {
 }
 
 /// کلید سند: s<id> فروش، p<id> خرید، l<uid> قرض (v92 فاز ج)
-String stlDocKey(String t, Object id) => t == 'loan' ? 'l$id' : '${t == 'sale' ? 's' : 'p'}$id';
+String stlDocKey(String t, Object id) =>
+    t == 'loan' ? 'l$id' : '${t == 'sale' ? 's' : 'p'}$id';
 
 String stlFmt4(int q4) {
   final String s = (q4 / kQ).toStringAsFixed(4);
-  return s.contains('.') ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '') : s;
+  return s.contains('.')
+      ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+      : s;
 }
 
 /// یک فاکتور (فروش یا خرید) برای تخصیص
@@ -46,10 +50,27 @@ class StlDoc {
   final int book; // ریال دفتری کل
   int pre4; // بخش مصرف‌شده با ردیف‌های قبلی پرداخت/دریافت و تسویهٔ صراف v91
   final String label;
-  StlDoc({required this.t, required this.id, required this.party, required this.ccy, required this.rate, required this.date, required this.total4, required this.book, this.pre4 = 0, String? label, this.uid = '', String? dir, this.kind})
+  StlDoc(
+      {required this.t,
+      required this.id,
+      required this.party,
+      required this.ccy,
+      required this.rate,
+      required this.date,
+      required this.total4,
+      required this.book,
+      this.pre4 = 0,
+      String? label,
+      this.uid = '',
+      String? dir,
+      this.kind})
       : key = t == 'loan' ? stlDocKey('loan', uid) : stlDocKey(t, id),
-        dir = dir ?? (t == 'sale' || (t == 'loan' && kind == 'given') ? 'recv' : 'pay'),
-        label = label ?? (t == 'loan' ? '${kind == 'taken' ? 'قرض گرفتیم' : 'قرض دادیم'} ($date)' : '${t == 'sale' ? 'فروش' : 'خرید'} #$id');
+        dir = dir ??
+            (t == 'sale' || (t == 'loan' && kind == 'given') ? 'recv' : 'pay'),
+        label = label ??
+            (t == 'loan'
+                ? '${kind == 'taken' ? 'قرض گرفتیم' : 'قرض دادیم'} ($date)'
+                : '${t == 'sale' ? 'فروش' : 'خرید'} #$id');
   bool get isLoan => t == 'loan';
 }
 
@@ -69,7 +90,19 @@ class StlLeg {
 
   /// v92 فاز د: مرحلهٔ «چک»: {no, bank, sayad, due}
   final Map<String, String>? cheque;
-  const StlLeg({required this.lid, required this.k, required this.settle4, required this.ccy, required this.amount, required this.rate, this.exchanger, this.accountUid, this.date, this.ref, this.note, this.cheque});
+  const StlLeg(
+      {required this.lid,
+      required this.k,
+      required this.settle4,
+      required this.ccy,
+      required this.amount,
+      required this.rate,
+      this.exchanger,
+      this.accountUid,
+      this.date,
+      this.ref,
+      this.note,
+      this.cheque});
   bool get isCheque => k == 'cheque';
 
   int get v => (amount * (ccy == 'IRR' ? 1.0 : rate)).round();
@@ -84,10 +117,18 @@ class StlLeg {
         rate: _d(m['rate']),
         exchanger: m['exchanger'] == null ? null : xchPartyKey(m['exchanger']),
         accountUid: m['account_uid'] as String?,
-        date: (m['date'] as String?)?.isEmpty ?? true ? null : m['date'] as String?,
+        date: (m['date'] as String?)?.isEmpty ?? true
+            ? null
+            : m['date'] as String?,
         ref: m['ref'] as String?,
         note: m['note'] as String?,
-        cheque: m['cheque'] is Map ? <String, String>{for (final MapEntry<dynamic, dynamic> e in (m['cheque'] as Map).entries) '${e.key}': '${e.value ?? ''}'} : null,
+        cheque: m['cheque'] is Map
+            ? <String, String>{
+                for (final MapEntry<dynamic, dynamic> e
+                    in (m['cheque'] as Map).entries)
+                  '${e.key}': '${e.value ?? ''}'
+              }
+            : null,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -98,7 +139,8 @@ class StlLeg {
         'amount': amount,
         'rate': rate,
         if (exchanger != null) 'exchanger': exchanger,
-        if (accountUid != null && accountUid!.isNotEmpty) 'account_uid': accountUid,
+        if (accountUid != null && accountUid!.isNotEmpty)
+          'account_uid': accountUid,
         if (date != null && date!.isNotEmpty) 'date': date,
         if (ref != null && ref!.isNotEmpty) 'ref': ref,
         if (note != null && note!.isNotEmpty) 'note': note,
@@ -107,7 +149,8 @@ class StlLeg {
 }
 
 /// v92 فاز د: شناسهٔ منبع مرحلهٔ چک در دفتر چک سرور (source_table = settlements) — همان pb_stl_cheque_src_id: crc32("uid:lid") & 0x7fffffff + 1
-int stlChequeSrcId(String uid, String lid) => (_crc32('$uid:$lid') & 0x7fffffff) + 1;
+int stlChequeSrcId(String uid, String lid) =>
+    (_crc32('$uid:$lid') & 0x7fffffff) + 1;
 
 final List<int> _crcTable = List<int>.generate(256, (int n) {
   int c = n;
@@ -127,8 +170,14 @@ int _crc32(String s) {
 
 /// برچسب فارسی وضعیت چک (همان سرور)
 const Map<String, String> kChequeStatusFa = <String, String>{
-  'in_hand': 'نزد ما', 'deposited': 'در جریان وصول', 'cleared': 'پاس‌شده', 'bounced': 'برگشتی',
-  'endorsed': 'خرج‌شده', 'returned_to_payer': 'عودت به صادرکننده', 'pending': 'صادرشده (در انتظار)', 'cancelled': 'ابطال‌شده',
+  'in_hand': 'نزد ما',
+  'deposited': 'در جریان وصول',
+  'cleared': 'پاس‌شده',
+  'bounced': 'برگشتی',
+  'endorsed': 'خرج‌شده',
+  'returned_to_payer': 'عودت به صادرکننده',
+  'pending': 'صادرشده (در انتظار)',
+  'cancelled': 'ابطال‌شده',
 };
 
 /// یک شناسنامه
@@ -145,11 +194,32 @@ class Settlement {
   final List<StlLeg> legs;
   final String refNo;
   final String? note;
-  const Settlement({required this.uid, required this.order, required this.date, required this.dir, required this.party, required this.ccy, required this.amt4, this.allocMode = 'fifo', this.alloc = const <(String, int)>[], required this.legs, this.refNo = '', this.note});
+  final String? batchUid;
+  final String? batchLineUid;
+  final String? dueTable;
+  final int? dueId;
+  const Settlement(
+      {required this.uid,
+      required this.order,
+      required this.date,
+      required this.dir,
+      required this.party,
+      required this.ccy,
+      required this.amt4,
+      this.allocMode = 'fifo',
+      this.alloc = const <(String, int)>[],
+      required this.legs,
+      this.refNo = '',
+      this.note,
+      this.batchUid,
+      this.batchLineUid,
+      this.dueTable,
+      this.dueId});
 
   bool get isRecv => dir == 'recv';
   String get docSide => isRecv ? 'sale' : 'purchase';
-  String get label => '${isRecv ? 'وصول' : 'پرداخت'} — شناسنامهٔ ${refNo.isEmpty ? 'تازه' : refNo}';
+  String get label =>
+      '${isRecv ? 'وصول' : 'پرداخت'} — شناسنامهٔ ${refNo.isEmpty ? 'تازه' : refNo}';
 
   static Object? _json(Object? v) {
     if (v is String) {
@@ -177,8 +247,17 @@ class Settlement {
       alloc: <(String, int)>[
         if (a is List)
           for (final Object? x in a)
-            if (x is Map && x['t'] == 'loan') (stlDocKey('loan', '${x['uid'] ?? ''}'), stlQ4(_d(x['amt'])))
-            else if (x is Map && (x['t'] == 'sale' || x['t'] == 'purchase')) (stlDocKey('${x['t']}', (x['id'] as num?)?.toInt() ?? int.tryParse('${x['id']}') ?? 0), stlQ4(_d(x['amt']))),
+            if (x is Map && x['t'] == 'loan')
+              (stlDocKey('loan', '${x['uid'] ?? ''}'), stlQ4(_d(x['amt'])))
+            else if (x is Map && (x['t'] == 'sale' || x['t'] == 'purchase'))
+              (
+                stlDocKey(
+                    '${x['t']}',
+                    (x['id'] as num?)?.toInt() ??
+                        int.tryParse('${x['id']}') ??
+                        0),
+                stlQ4(_d(x['amt']))
+              ),
       ],
       legs: <StlLeg>[
         if (l is List)
@@ -187,6 +266,10 @@ class Settlement {
       ],
       refNo: '${m['ref_no'] ?? ''}',
       note: m['note'] as String?,
+      batchUid: m['batch_uid'] as String?,
+      batchLineUid: m['batch_line_uid'] as String?,
+      dueTable: m['due_table'] as String?,
+      dueId: (m['due_id'] as num?)?.toInt(),
     );
   }
 }
@@ -214,7 +297,9 @@ class StlRes {
   final Map<String, StlLegRes> legs;
   final int carry, adv4, advB, realized;
   final int carryLoan; // v92 فاز ج: بخش carry روی قرض‌ها
-  const StlRes(this.s, this.alloc, this.legs, this.carry, this.adv4, this.advB, this.realized, [this.carryLoan = 0]);
+  const StlRes(this.s, this.alloc, this.legs, this.carry, this.adv4, this.advB,
+      this.realized,
+      [this.carryLoan = 0]);
 }
 
 class StlBy {
@@ -238,7 +323,8 @@ class StlDocRes {
 class StlAdvUse {
   final String k, date;
   final int q4, carryAdv, carryDoc, realized;
-  const StlAdvUse(this.k, this.q4, this.carryAdv, this.carryDoc, this.realized, this.date);
+  const StlAdvUse(
+      this.k, this.q4, this.carryAdv, this.carryDoc, this.realized, this.date);
 }
 
 class StlAdvLot {
@@ -246,7 +332,8 @@ class StlAdvLot {
   int q4, b;
   final int q0, b0;
   final List<StlAdvUse> used = <StlAdvUse>[];
-  StlAdvLot(this.uid, this.date, this.party, this.ccy, this.dir, this.q4, this.b)
+  StlAdvLot(
+      this.uid, this.date, this.party, this.ccy, this.dir, this.q4, this.b)
       : q0 = q4,
         b0 = b;
 }
@@ -258,10 +345,11 @@ class StlMatch {
   const StlMatch(this.stl, this.docs, this.adv);
 }
 
-List<Settlement> stlSorted(List<Settlement> s) => <Settlement>[...s]..sort((Settlement a, Settlement b) {
-      final int c = a.date.compareTo(b.date);
-      return c != 0 ? c : a.order.compareTo(b.order);
-    });
+List<Settlement> stlSorted(List<Settlement> s) =>
+    <Settlement>[...s]..sort((Settlement a, Settlement b) {
+        final int c = a.date.compareTo(b.date);
+        return c != 0 ? c : a.order.compareTo(b.order);
+      });
 
 /// موتور اصلی — آینهٔ pb_stl_match
 StlMatch stlMatch(Map<String, StlDoc> docs, List<Settlement> settlements) {
@@ -289,14 +377,18 @@ StlMatch stlMatch(Map<String, StlDoc> docs, List<Settlement> settlements) {
       int q = q0;
       if (q <= 0 || used >= amt) continue;
       final StlDoc? d = docs[k];
-      if (d == null || d.dir != s.dir || d.party != s.party || d.ccy != s.ccy) continue;
+      if (d == null || d.dir != s.dir || d.party != s.party || d.ccy != s.ccy)
+        continue;
       final int room = d.total4 - cum[k]! - (pieces[k] ?? 0);
-      q = <int>[q, amt - used, room < 0 ? 0 : room].reduce((int x, int y) => x < y ? x : y);
+      q = <int>[q, amt - used, room < 0 ? 0 : room]
+          .reduce((int x, int y) => x < y ? x : y);
       if (q <= 0) continue;
       pieces[k] = (pieces[k] ?? 0) + q;
       used += q;
     }
-    final List<(String, int)> seq = <(String, int)>[for (final MapEntry<String, int> e in pieces.entries) (e.key, e.value)];
+    final List<(String, int)> seq = <(String, int)>[
+      for (final MapEntry<String, int> e in pieces.entries) (e.key, e.value)
+    ];
     if (amt - used > 0) seq.add(('adv', amt - used));
     final Map<String, StlLegRes> legs = <String, StlLegRes>{};
     int pi = 0;
@@ -347,7 +439,8 @@ StlMatch stlMatch(Map<String, StlDoc> docs, List<Settlement> settlements) {
       if (docs[k]!.isLoan) carryLoan += c;
       alloc[k] = (alloc[k] ?? 0) + q;
     }
-    if (advQ > 0) lots.add(StlAdvLot(s.uid, s.date, s.party, s.ccy, s.dir, advQ, advB));
+    if (advQ > 0)
+      lots.add(StlAdvLot(s.uid, s.date, s.party, s.ccy, s.dir, advQ, advB));
     out[s.uid] = StlRes(s, alloc, legs, carryAll, advQ, advB, real, carryLoan);
   }
   final List<String> order = docs.keys.toList()
@@ -365,7 +458,11 @@ StlMatch stlMatch(Map<String, StlDoc> docs, List<Settlement> settlements) {
     for (final StlAdvLot l in lots) {
       final int open = d.total4 - cum[k]!;
       if (open <= 0) break;
-      if (l.q4 <= 0 || l.dir != dir || l.party != d.party || l.ccy != d.ccy || l.date.compareTo(d.date) > 0) continue;
+      if (l.q4 <= 0 ||
+          l.dir != dir ||
+          l.party != d.party ||
+          l.ccy != d.ccy ||
+          l.date.compareTo(d.date) > 0) continue;
       final int q = open < l.q4 ? open : l.q4;
       final int cAdv = q == l.q4 ? l.b : stlShare(l.b, q, l.q4);
       l.q4 -= q;
@@ -387,11 +484,17 @@ StlMatch stlMatch(Map<String, StlDoc> docs, List<Settlement> settlements) {
 }
 
 /// تخصیص FIFO برای شناسنامهٔ تازه — آینهٔ pb_stl_fifo
-List<(String, int)> stlFifo(Map<String, StlDoc> docs, StlMatch state, String party, String ccy, String dir, String date, int amt4) {
+List<(String, int)> stlFifo(Map<String, StlDoc> docs, StlMatch state,
+    String party, String ccy, String dir, String date, int amt4) {
   final String side = dir == 'recv' ? 'sale' : 'purchase';
   final List<StlDoc> c = <StlDoc>[
     for (final StlDoc d in docs.values)
-      if (d.t == side && d.party == party && d.ccy == ccy && d.date.compareTo(date) <= 0 && (state.docs[d.key]?.open4 ?? 0) > 0) d,
+      if (d.t == side &&
+          d.party == party &&
+          d.ccy == ccy &&
+          d.date.compareTo(date) <= 0 &&
+          (state.docs[d.key]?.open4 ?? 0) > 0)
+        d,
   ]..sort((StlDoc a, StlDoc b) {
       final int x = a.date.compareTo(b.date);
       return x != 0 ? x : a.id.compareTo(b.id);
@@ -439,15 +542,22 @@ class StlState {
 
   /// v92 فاز د: وضعیت چک‌های مرحله‌ای (شناسهٔ منبع ⇒ وضعیت) از حافظهٔ «مدیریت چک»؛ نبودن = نامعلوم
   final Map<int, String> cheques;
-  const StlState(this.docs, this.stls, this.match, this.xmoves, this.xrun, [this.cheques = const <int, String>{}]);
+  const StlState(this.docs, this.stls, this.match, this.xmoves, this.xrun,
+      [this.cheques = const <int, String>{}]);
 
-  factory StlState.build(Map<String, StlDoc> docs, List<Settlement> stls, List<XchMove> xchMoves, {Map<int, String> cheques = const <int, String>{}}) {
+  factory StlState.build(
+      Map<String, StlDoc> docs, List<Settlement> stls, List<XchMove> xchMoves,
+      {Map<int, String> cheques = const <int, String>{}}) {
     final StlMatch m = stlMatch(docs, stls);
-    final List<XchMove> xm = xchSorted(<XchMove>[...xchMoves.where((XchMove x) => !x.isLeg), ...stlLegMoves(stls)]);
+    final List<XchMove> xm = xchSorted(<XchMove>[
+      ...xchMoves.where((XchMove x) => !x.isLeg),
+      ...stlLegMoves(stls)
+    ]);
     return StlState(docs, stls, m, xm, xchRun(xm), cheques);
   }
 
-  String? chequeStatus(String uid, String lid) => cheques[stlChequeSrcId(uid, lid)];
+  String? chequeStatus(String uid, String lid) =>
+      cheques[stlChequeSrcId(uid, lid)];
 
   /// نتیجهٔ یک مرحلهٔ صرافی در محاسبهٔ صراف
   XchResult? legRes(String uid, String lid) {
@@ -474,7 +584,8 @@ class StlState {
 class TrailNext {
   final String no;
   final String date;
-  final String kind; // xch_paid_us / we_paid_xch / leg_in / leg_out / cust_paid / paid_seller
+  final String
+      kind; // xch_paid_us / we_paid_xch / leg_in / leg_out / cust_paid / paid_seller
   final String uid;
   final String exchanger;
   final double closed; // به ارز لات
@@ -486,7 +597,24 @@ class TrailNext {
   final int carry;
   final int realized;
   final String? cashBox, bankAccount, note, refNo;
-  const TrailNext({required this.no, required this.date, required this.kind, required this.uid, required this.exchanger, required this.closed, required this.closedCcy, this.payCcy, this.payAmount, this.payRate, required this.value, required this.carry, required this.realized, this.cashBox, this.bankAccount, this.note, this.refNo});
+  const TrailNext(
+      {required this.no,
+      required this.date,
+      required this.kind,
+      required this.uid,
+      required this.exchanger,
+      required this.closed,
+      required this.closedCcy,
+      this.payCcy,
+      this.payAmount,
+      this.payRate,
+      required this.value,
+      required this.carry,
+      required this.realized,
+      this.cashBox,
+      this.bankAccount,
+      this.note,
+      this.refNo});
 }
 
 /// یک مرحله از شناسنامه
@@ -500,8 +628,11 @@ class TrailStage {
   final List<TrailNext> next = <TrailNext>[];
   double openAtExchanger = 0;
   String? chequeStatus; // v92 فاز د
-  TrailStage(this.no, this.leg, this.date, this.from, this.to, this.res, this.realized);
-  bool get open => openAtExchanger.abs() > 0.00005 || (leg.isCheque && chequeStatus != 'cleared' && chequeStatus != 'endorsed');
+  TrailStage(this.no, this.leg, this.date, this.from, this.to, this.res,
+      this.realized);
+  bool get open =>
+      openAtExchanger.abs() > 0.00005 ||
+      (leg.isCheque && chequeStatus != 'cleared' && chequeStatus != 'endorsed');
 }
 
 class TrailAlloc {
@@ -520,7 +651,8 @@ class Trail {
   final int advOpen4;
   final int realized;
   final bool complete;
-  const Trail(this.s, this.res, this.alloc, this.stages, this.advUse, this.advOpen4, this.realized, this.complete);
+  const Trail(this.s, this.res, this.alloc, this.stages, this.advUse,
+      this.advOpen4, this.realized, this.complete);
 }
 
 /// شناسنامهٔ کامل یک ثبت — آینهٔ pb_stl_trail_of
@@ -530,7 +662,8 @@ Trail? stlTrail(StlState st, String uid) {
   if (s == null || m == null) return null;
   final List<TrailAlloc> alloc = <TrailAlloc>[
     for (final MapEntry<String, int> e in m.alloc.entries)
-      if (st.docs[e.key] != null) TrailAlloc(st.docs[e.key]!, e.value, st.match.docs[e.key]!.open4),
+      if (st.docs[e.key] != null)
+        TrailAlloc(st.docs[e.key]!, e.value, st.match.docs[e.key]!.open4),
   ];
   int realTot = m.realized;
   bool complete = true;
@@ -545,10 +678,13 @@ Trail? stlTrail(StlState st, String uid) {
       from = l.exchanger ?? '';
       to = s.party;
     }
-    final TrailStage ts = TrailStage('$n', l, (l.date ?? '').isNotEmpty ? l.date! : s.date, from, to, r, r.realized);
-    if (l.isCheque) { // v92 فاز د: تا پاس نشود شناسنامه باز است
+    final TrailStage ts = TrailStage('$n', l,
+        (l.date ?? '').isNotEmpty ? l.date! : s.date, from, to, r, r.realized);
+    if (l.isCheque) {
+      // v92 فاز د: تا پاس نشود شناسنامه باز است
       ts.chequeStatus = st.chequeStatus(uid, l.lid);
-      if (ts.chequeStatus != 'cleared' && ts.chequeStatus != 'endorsed') complete = false;
+      if (ts.chequeStatus != 'cleared' && ts.chequeStatus != 'endorsed')
+        complete = false;
     }
     if (l.isXch) {
       final String lot = 's:$uid:${l.lid}';
@@ -574,7 +710,12 @@ Trail? stlTrail(StlState st, String uid) {
             closed: c.q4 / kXchScale,
             closedCcy: row.ccy,
             payCcy: row.isLeg ? null : row.payCcy,
-            payAmount: row.isLeg ? null : double.parse((row.payAmount * c.q4 / (res.dq4.abs() == 0 ? 1 : res.dq4.abs())).toStringAsFixed(4)),
+            payAmount: row.isLeg
+                ? null
+                : double.parse((row.payAmount *
+                        c.q4 /
+                        (res.dq4.abs() == 0 ? 1 : res.dq4.abs()))
+                    .toStringAsFixed(4)),
             payRate: row.isLeg ? null : row.payRate,
             value: c.dr.abs(),
             carry: c.carry.abs(),

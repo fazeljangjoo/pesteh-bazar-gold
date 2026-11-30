@@ -26,7 +26,8 @@ String partyKey(String? name) {
 class DueItem {
   final String table; // نام جدول برای علامت‌گذاری «انجام شد»
   final int id;
-  final bool receivable; // true = باید از خریدار بگیریم، false = باید به فروشنده بدهیم
+  final bool
+      receivable; // true = باید از خریدار بگیریم، false = باید به فروشنده بدهیم
   final String kind; // یکجا | قسط | چک
   final String party;
   final String label;
@@ -35,6 +36,13 @@ class DueItem {
   final double amount;
   final DateTime date;
   final bool paid;
+  final String?
+      docType; // sale | purchase; loan dues have no invoice document type
+  final int? docId;
+  final String ccy;
+  final double? ccyAmount;
+  final double? fxRate;
+  final bool batchReduced;
   DueItem({
     required this.table,
     required this.id,
@@ -47,32 +55,72 @@ class DueItem {
     required this.amount,
     required this.date,
     required this.paid,
+    this.docType,
+    this.docId,
+    this.ccy = 'IRR',
+    this.ccyAmount,
+    this.fxRate,
+    this.batchReduced = false,
   });
 }
 
 /// منبع‌های شش‌گانهٔ سررسید: (جدول، ستون طرف‌حساب، join، شرط، دریافتنی؟) — همان شرط‌های loadDues / سرور `pb_dues_credit_meta`.
-const List<(String, String, String, String, bool)> _kDueSources = <(String, String, String, String, bool)>[
-  ('lump_tx', 'p.seller', 'JOIN payments pay ON pay.id = x.payment_id JOIN purchases p ON p.id = pay.purchase_id',
-      "pay.pay_type IN ('lump', 'mixed')", false),
-  ('credit_inst', 'p.seller', 'JOIN payments pay ON pay.id = x.payment_id JOIN purchases p ON p.id = pay.purchase_id',
-      "(pay.pay_type = 'mixed' OR (pay.pay_type = 'staged' AND pay.staged_type = 'credit'))", false),
-  ('cheque_inst', 'p.seller', 'JOIN payments pay ON pay.id = x.payment_id JOIN purchases p ON p.id = pay.purchase_id',
-      "(pay.pay_type = 'mixed' OR (pay.pay_type = 'staged' AND pay.staged_type = 'cheque'))", false),
-  ('receipt_lump_tx', 's.buyer', 'JOIN receipts rec ON rec.id = x.receipt_id JOIN sales s ON s.id = rec.sale_id',
-      "rec.recv_type = 'lump'", true),
-  ('receipt_credit_inst', 's.buyer', 'JOIN receipts rec ON rec.id = x.receipt_id JOIN sales s ON s.id = rec.sale_id',
-      "rec.recv_type = 'staged' AND rec.staged_type = 'credit'", true),
-  ('receipt_cheque_inst', 's.buyer', 'JOIN receipts rec ON rec.id = x.receipt_id JOIN sales s ON s.id = rec.sale_id',
-      "rec.recv_type = 'staged' AND rec.staged_type = 'cheque'", true),
+const List<(String, String, String, String, bool)> _kDueSources =
+    <(String, String, String, String, bool)>[
+  (
+    'lump_tx',
+    'p.seller',
+    'JOIN payments pay ON pay.id = x.payment_id JOIN purchases p ON p.id = pay.purchase_id',
+    "pay.pay_type IN ('lump', 'mixed')",
+    false
+  ),
+  (
+    'credit_inst',
+    'p.seller',
+    'JOIN payments pay ON pay.id = x.payment_id JOIN purchases p ON p.id = pay.purchase_id',
+    "(pay.pay_type = 'mixed' OR (pay.pay_type = 'staged' AND pay.staged_type = 'credit'))",
+    false
+  ),
+  (
+    'cheque_inst',
+    'p.seller',
+    'JOIN payments pay ON pay.id = x.payment_id JOIN purchases p ON p.id = pay.purchase_id',
+    "(pay.pay_type = 'mixed' OR (pay.pay_type = 'staged' AND pay.staged_type = 'cheque'))",
+    false
+  ),
+  (
+    'receipt_lump_tx',
+    's.buyer',
+    'JOIN receipts rec ON rec.id = x.receipt_id JOIN sales s ON s.id = rec.sale_id',
+    "rec.recv_type = 'lump'",
+    true
+  ),
+  (
+    'receipt_credit_inst',
+    's.buyer',
+    'JOIN receipts rec ON rec.id = x.receipt_id JOIN sales s ON s.id = rec.sale_id',
+    "rec.recv_type = 'staged' AND rec.staged_type = 'credit'",
+    true
+  ),
+  (
+    'receipt_cheque_inst',
+    's.buyer',
+    'JOIN receipts rec ON rec.id = x.receipt_id JOIN sales s ON s.id = rec.sale_id',
+    "rec.recv_type = 'staged' AND rec.staged_type = 'cheque'",
+    true
+  ),
 ];
 
 /// Σ credit_used ردیف‌های «پرداخت‌شدهٔ» هر طرف‌حساب (کلید = partyKey) به تفکیک سمت — اعتباری که قبلاً مصرف شده است.
-Future<({Map<String, double> receivable, Map<String, double> payable})> loadCreditUsed() async {
+Future<({Map<String, double> receivable, Map<String, double> payable})>
+    loadCreditUsed() async {
   final d = await AppDb.I.db;
   final r = <String, double>{};
   final p = <String, double>{};
-  for (final (String t, String pcol, String join, String cond, bool recv) in _kDueSources) {
-    final rows = await d.rawQuery('SELECT $pcol AS party, SUM(COALESCE(x.credit_used, 0)) AS u FROM $t x $join '
+  for (final (String t, String pcol, String join, String cond, bool recv)
+      in _kDueSources) {
+    final rows = await d.rawQuery(
+        'SELECT $pcol AS party, SUM(COALESCE(x.credit_used, 0)) AS u FROM $t x $join '
         'WHERE x.paid = 1 AND COALESCE(x.credit_used, 0) > 0 AND $cond GROUP BY $pcol');
     for (final row in rows) {
       final k = partyKey(row['party'] as String?);
@@ -85,7 +133,8 @@ Future<({Map<String, double> receivable, Map<String, double> payable})> loadCred
 
 /// اعتبار برگشت هر طرف‌حساب = Σ ارزش برگشت − Σ مبلغ بازپرداخت‌شده − Σ credit_used ردیف‌های پرداخت‌شدهٔ همان طرف
 /// (کلید = partyKey؛ هرگز منفی نمی‌شود). receivable: برگشت از فروش، payable: برگشت از خرید.
-Future<({Map<String, double> receivable, Map<String, double> payable})> loadReturnCredits() async {
+Future<({Map<String, double> receivable, Map<String, double> payable})>
+    loadReturnCredits() async {
   final d = await AppDb.I.db;
   Future<Map<String, double>> sums(String tbl, String itbl) async {
     final m = <String, double>{};
@@ -95,7 +144,9 @@ Future<({Map<String, double> receivable, Map<String, double> payable})> loadRetu
         FROM $tbl r''');
     for (final r in rows) {
       final k = partyKey(r['party'] as String?);
-      m[k] = (m[k] ?? 0) + (r['total'] as num).toDouble() - (r['refund'] as num).toDouble();
+      m[k] = (m[k] ?? 0) +
+          (r['total'] as num).toDouble() -
+          (r['refund'] as num).toDouble();
     }
     return m;
   }
@@ -115,7 +166,8 @@ Future<List<DueItem>> _loadDuesRaw({bool includePaid = false}) async {
   final d = await AppDb.I.db;
   final out = <DueItem>[];
 
-  Future<void> add(String sql, String table, bool receivable, String kind) async {
+  Future<void> add(String sql, String table, bool receivable, String kind,
+      String docType) async {
     final rows = await d.rawQuery(sql);
     for (final r in rows) {
       final paid = ((r['paid'] as num?) ?? 0) == 1;
@@ -132,6 +184,11 @@ Future<List<DueItem>> _loadDuesRaw({bool includePaid = false}) async {
         amount: (r['amount'] as num).toDouble(),
         date: DateTime.parse(r['date'] as String),
         paid: paid,
+        docType: docType,
+        docId: (r['doc_id'] as num?)?.toInt(),
+        ccy: '${r['ccy'] ?? 'IRR'}',
+        ccyAmount: (r['ccy_amount'] as num?)?.toDouble(),
+        fxRate: (r['fx_rate'] as num?)?.toDouble(),
       ));
     }
   }
@@ -141,54 +198,60 @@ Future<List<DueItem>> _loadDuesRaw({bool includePaid = false}) async {
       'JOIN purchases p ON p.id = pay.purchase_id ';
   await add(
       'SELECT x.id AS id, x.amount AS amount, x.date AS date, x.paid AS paid, '
-      'p.seller AS party, p.type_name AS label, NULL AS ref, NULL AS bank '
-      '${payBase.replaceAll('%T%', 'lump_tx')} WHERE pay.pay_type IN (\'lump\', \'mixed\')',
+          'p.id AS doc_id, p.ccy AS ccy, x.ccy_amount AS ccy_amount, x.fx_rate AS fx_rate, p.seller AS party, p.type_name AS label, NULL AS ref, NULL AS bank '
+          '${payBase.replaceAll('%T%', 'lump_tx')} WHERE pay.pay_type IN (\'lump\', \'mixed\')',
       'lump_tx',
       false,
-      'یکجا');
+      'یکجا',
+      'purchase');
   await add(
       'SELECT x.id AS id, x.amount AS amount, x.due_date AS date, x.paid AS paid, '
-      'p.seller AS party, p.type_name AS label, NULL AS ref, NULL AS bank '
-      '${payBase.replaceAll('%T%', 'credit_inst')} '
-      'WHERE (pay.pay_type = \'mixed\' OR (pay.pay_type = \'staged\' AND pay.staged_type = \'credit\'))',
+          'p.id AS doc_id, p.ccy AS ccy, x.ccy_amount AS ccy_amount, x.fx_rate AS fx_rate, p.seller AS party, p.type_name AS label, NULL AS ref, NULL AS bank '
+          '${payBase.replaceAll('%T%', 'credit_inst')} '
+          'WHERE (pay.pay_type = \'mixed\' OR (pay.pay_type = \'staged\' AND pay.staged_type = \'credit\'))',
       'credit_inst',
       false,
-      'قسط');
+      'قسط',
+      'purchase');
   await add(
       'SELECT x.id AS id, x.amount AS amount, x.due_date AS date, x.paid AS paid, '
-      'p.seller AS party, p.type_name AS label, x.cheque_no AS ref, x.bank_name AS bank '
-      '${payBase.replaceAll('%T%', 'cheque_inst')} '
-      'WHERE (pay.pay_type = \'mixed\' OR (pay.pay_type = \'staged\' AND pay.staged_type = \'cheque\'))',
+          'p.id AS doc_id, p.ccy AS ccy, x.ccy_amount AS ccy_amount, x.fx_rate AS fx_rate, p.seller AS party, p.type_name AS label, x.cheque_no AS ref, x.bank_name AS bank '
+          '${payBase.replaceAll('%T%', 'cheque_inst')} '
+          'WHERE (pay.pay_type = \'mixed\' OR (pay.pay_type = \'staged\' AND pay.staged_type = \'cheque\'))',
       'cheque_inst',
       false,
-      'چک');
+      'چک',
+      'purchase');
 
   // ---- دریافتی‌ها (فروش) ----
   const recBase = 'FROM %T% x JOIN receipts rec ON rec.id = x.receipt_id '
       'JOIN sales s ON s.id = rec.sale_id ';
   await add(
       'SELECT x.id AS id, x.amount AS amount, x.date AS date, x.paid AS paid, '
-      's.buyer AS party, \'فروش\' AS label, NULL AS ref, NULL AS bank '
-      '${recBase.replaceAll('%T%', 'receipt_lump_tx')} WHERE rec.recv_type = \'lump\'',
+          's.id AS doc_id, s.ccy AS ccy, x.ccy_amount AS ccy_amount, x.fx_rate AS fx_rate, s.buyer AS party, \'فروش\' AS label, NULL AS ref, NULL AS bank '
+          '${recBase.replaceAll('%T%', 'receipt_lump_tx')} WHERE rec.recv_type = \'lump\'',
       'receipt_lump_tx',
       true,
-      'یکجا');
+      'یکجا',
+      'sale');
   await add(
       'SELECT x.id AS id, x.amount AS amount, x.due_date AS date, x.paid AS paid, '
-      's.buyer AS party, \'فروش\' AS label, NULL AS ref, NULL AS bank '
-      '${recBase.replaceAll('%T%', 'receipt_credit_inst')} '
-      'WHERE rec.recv_type = \'staged\' AND rec.staged_type = \'credit\'',
+          's.id AS doc_id, s.ccy AS ccy, x.ccy_amount AS ccy_amount, x.fx_rate AS fx_rate, s.buyer AS party, \'فروش\' AS label, NULL AS ref, NULL AS bank '
+          '${recBase.replaceAll('%T%', 'receipt_credit_inst')} '
+          'WHERE rec.recv_type = \'staged\' AND rec.staged_type = \'credit\'',
       'receipt_credit_inst',
       true,
-      'قسط');
+      'قسط',
+      'sale');
   await add(
       'SELECT x.id AS id, x.amount AS amount, x.due_date AS date, x.paid AS paid, '
-      's.buyer AS party, \'فروش\' AS label, x.cheque_no AS ref, x.bank_name AS bank '
-      '${recBase.replaceAll('%T%', 'receipt_cheque_inst')} '
-      'WHERE rec.recv_type = \'staged\' AND rec.staged_type = \'cheque\'',
+          's.id AS doc_id, s.ccy AS ccy, x.ccy_amount AS ccy_amount, x.fx_rate AS fx_rate, s.buyer AS party, \'فروش\' AS label, x.cheque_no AS ref, x.bank_name AS bank '
+          '${recBase.replaceAll('%T%', 'receipt_cheque_inst')} '
+          'WHERE rec.recv_type = \'staged\' AND rec.staged_type = \'cheque\'',
       'receipt_cheque_inst',
       true,
-      'چک');
+      'چک',
+      'sale');
 
   // ---- سررسید قرض و وام (اعطای قرض = دریافتی ما، دریافت قرض = پرداختیِ ما) ----
   for (final r in await AppDb.I.loanDueRows(includePaid: includePaid)) {
@@ -231,7 +294,9 @@ Future<double> dueCreditTake(String table, int id) async {
   if (credits.receivable.isEmpty && credits.payable.isEmpty) return 0;
   final raw = await _loadDuesRaw();
   final takes = allocateReturnCredit(
-      rows: _creditRows(raw), receivableCredit: credits.receivable, payableCredit: credits.payable);
+      rows: _creditRows(raw),
+      receivableCredit: credits.receivable,
+      payableCredit: credits.payable);
   for (final e in takes.entries) {
     if (raw[e.key].table == table && raw[e.key].id == id) return e.value;
   }
@@ -241,7 +306,8 @@ Future<double> dueCreditTake(String table, int id) async {
 /// «پرداخت/دریافت شد» با حسابداری اعتبار برگشت (معادل `dues.mark_paid` سرور).
 /// [shownAmount] = مبلغ کاهش‌یافتهٔ نمایش‌داده‌شده در لیست سررسید؛ اگر ندهید و [paid] درست باشد، از تخصیص فعلی حساب می‌شود.
 /// [paid]=false مبلغ اصلی (قبل از کاهش) را برمی‌گرداند.
-Future<void> setPaidWithCredit(String table, int id, bool paid, {double? shownAmount}) async {
+Future<void> setPaidWithCredit(String table, int id, bool paid,
+    {double? shownAmount}) async {
   if (!paid || table == 'loan_dues') {
     await AppDb.I.setPaid(table, id, paid);
     return;
@@ -260,7 +326,11 @@ Future<void> setPaidWithCredit(String table, int id, bool paid, {double? shownAm
 /// ذخیرهٔ ویرایش یک ردیف از فرم: اگر در این ویرایش ردیف از «پرداخت‌نشده» به «پرداخت‌شده» رسید، اول بدون پرداخت ذخیره می‌شود
 /// و بعد با [setPaidWithCredit] علامت می‌خورد تا اعتبار برگشت مصرف شود (فرم نباید از دور اعتبار خارج کند).
 /// بقیهٔ حالت‌ها (از جمله برگرداندن به پرداخت‌نشده) همان [update] است که خودش `credit_used` را برمی‌گرداند.
-Future<void> updateLineWithCredit(String table, int id, Map<String, dynamic> row, bool wasPaid,
+Future<void> updateLineWithCredit(
+    String table,
+    int id,
+    Map<String, dynamic> row,
+    bool wasPaid,
     Future<void> Function(int id, Map<String, dynamic> row) update) async {
   final nowPaid = row['paid'] == 1 || row['paid'] == true;
   if (nowPaid && !wasPaid) {
@@ -288,10 +358,82 @@ Future<List<DueItem>> loadDues({bool includePaid = false}) async {
         adjusted.add(x);
       } else if (amounts[i] >= 0.5) {
         adjusted.add(DueItem(
-          table: x.table, id: x.id, receivable: x.receivable, kind: x.kind, party: x.party, label: x.label,
-          ref: x.ref, bank: x.bank, amount: amounts[i], date: x.date, paid: x.paid,
+          table: x.table,
+          id: x.id,
+          receivable: x.receivable,
+          kind: x.kind,
+          party: x.party,
+          label: x.label,
+          ref: x.ref,
+          bank: x.bank,
+          amount: amounts[i],
+          date: x.date,
+          paid: x.paid,
+          docType: x.docType,
+          docId: x.docId,
+          ccy: x.ccy,
+          ccyAmount: x.ccyAmount == null || x.amount <= 0
+              ? x.ccyAmount
+              : x.ccyAmount! * amounts[i] / x.amount,
+          fxRate: x.fxRate,
         ));
       } // else: کاملاً با اعتبار برگشت پوشش داده شده ⇒ در سررسیدها نمی‌آید
+    }
+    out
+      ..clear()
+      ..addAll(adjusted);
+  }
+
+  // اجرای واقعیِ متصل به سررسید، فقط ماندهٔ نمایشی همان سررسید را کم می‌کند؛ ثبت مالی در settlement انجام شده است.
+  final List<Map<String, dynamic>> settlements =
+      await EntityStore.I.list('settlements');
+  final Map<String, double> usedByDue = <String, double>{};
+  for (final Map<String, dynamic> settlement in settlements) {
+    if (settlement['deleted'] == true) continue;
+    final String table = '${settlement['due_table'] ?? ''}';
+    final int id = (settlement['due_id'] as num?)?.toInt() ?? 0;
+    if (table.isEmpty || id <= 0) continue;
+    final String key = '$table:$id';
+    usedByDue[key] = (usedByDue[key] ?? 0) +
+        ((settlement['amount_ccy'] as num?)?.toDouble() ??
+            double.tryParse('${settlement['amount_ccy']}') ??
+            0);
+  }
+  if (usedByDue.isNotEmpty) {
+    final adjusted = <DueItem>[];
+    for (final DueItem x in out) {
+      final double used = usedByDue['${x.table}:${x.id}'] ?? 0;
+      if (used <= 0) {
+        adjusted.add(x);
+        continue;
+      }
+      final double fx = x.fxRate ?? 0;
+      final double cut = x.ccy == 'IRR'
+          ? used / stlRialPerStored
+          : (fx > 0 ? used * fx / stlRialPerStored : 0);
+      final double remaining = (x.amount - cut).clamp(0, double.infinity);
+      if (remaining < 0.5) continue;
+      adjusted.add(DueItem(
+        table: x.table,
+        id: x.id,
+        receivable: x.receivable,
+        kind: x.kind,
+        party: x.party,
+        label: x.label,
+        ref: x.ref,
+        bank: x.bank,
+        amount: remaining,
+        date: x.date,
+        paid: x.paid,
+        docType: x.docType,
+        docId: x.docId,
+        ccy: x.ccy,
+        ccyAmount: x.ccyAmount == null
+            ? null
+            : (x.ccyAmount! - used).clamp(0, double.infinity),
+        fxRate: x.fxRate,
+        batchReduced: true,
+      ));
     }
     out
       ..clear()
@@ -419,10 +561,13 @@ class PartyAccount {
           if (e.value.abs() >= (e.key == 'IRR' ? 0.5 : 0.005)) e.key: e.value,
       };
 
-  bool get isExchanger => types.contains('exchanger') || xchPositions.isNotEmpty;
+  bool get isExchanger =>
+      types.contains('exchanger') || xchPositions.isNotEmpty;
 
   /// آخرین تاریخ فعالیت (یا null)
-  DateTime? get lastDate => dates.isEmpty ? null : dates.reduce((DateTime a, DateTime b) => a.isAfter(b) ? a : b);
+  DateTime? get lastDate => dates.isEmpty
+      ? null
+      : dates.reduce((DateTime a, DateTime b) => a.isAfter(b) ? a : b);
 
   /// مانده طلب قرضی: چقدر از قرضِ اعطایی هنوز به ما برنگشته
   double get loanReceivable => loanGiven - repaidToUs;
@@ -450,7 +595,8 @@ class PartyAccount {
   double get net => theyOwe - weOwe;
 }
 
-double _settledOf(String? type, String? staged, num lump, num credit, num cheque) {
+double _settledOf(
+    String? type, String? staged, num lump, num credit, num cheque) {
   if (type == 'lump') return lump.toDouble();
   if (type == 'staged' && staged == 'credit') return credit.toDouble();
   if (type == 'staged' && staged == 'cheque') return cheque.toDouble();
@@ -469,13 +615,18 @@ Set<String> partyTypesOf(Object? raw) {
   if (raw == null || '$raw'.isEmpty) return <String>{};
   try {
     final Object? j = jsonDecode('$raw');
-    if (j is List) return <String>{for (final Object? t in j) if (t is String && t.isNotEmpty) t};
+    if (j is List)
+      return <String>{
+        for (final Object? t in j)
+          if (t is String && t.isNotEmpty) t
+      };
   } catch (_) {}
   return <String>{};
 }
 
 /// v91 p5: ردیف‌های پرداخت‌شدهٔ هر سند (کلید p<id> / s<id>) با نوع جدول، ارز و مبلغ
-Future<Map<String, List<Map<String, Object?>>>> _paidLinesByDoc(DatabaseExecutor d) async {
+Future<Map<String, List<Map<String, Object?>>>> _paidLinesByDoc(
+    DatabaseExecutor d) async {
   final out = <String, List<Map<String, Object?>>>{};
   const src = <(String, String, String, String, String)>[
     ('lump_tx', 'payments', 'payment_id', 'purchase_id', 'p'),
@@ -488,13 +639,17 @@ Future<Map<String, List<Map<String, Object?>>>> _paidLinesByDoc(DatabaseExecutor
   for (final (String t, String h, String fk, String doc, String pre) in src) {
     try {
       List<Map<String, Object?>> rows;
-      try { // v93: + سهم به ارز فاکتور (ستون ممکن است در پایگاه خیلی قدیمی نباشد)
-        rows = await d.rawQuery('SELECT h.$doc AS did, x.amount AS amount, x.ccy AS ccy, x.ccy_amount AS ca, x.doc_ccy_amount AS dca FROM $t x JOIN $h h ON h.id = x.$fk WHERE x.paid = 1');
+      try {
+        // v93: + سهم به ارز فاکتور (ستون ممکن است در پایگاه خیلی قدیمی نباشد)
+        rows = await d.rawQuery(
+            'SELECT h.$doc AS did, x.amount AS amount, x.ccy AS ccy, x.ccy_amount AS ca, x.doc_ccy_amount AS dca FROM $t x JOIN $h h ON h.id = x.$fk WHERE x.paid = 1');
       } catch (_) {
-        rows = await d.rawQuery('SELECT h.$doc AS did, x.amount AS amount, x.ccy AS ccy, x.ccy_amount AS ca FROM $t x JOIN $h h ON h.id = x.$fk WHERE x.paid = 1');
+        rows = await d.rawQuery(
+            'SELECT h.$doc AS did, x.amount AS amount, x.ccy AS ccy, x.ccy_amount AS ca FROM $t x JOIN $h h ON h.id = x.$fk WHERE x.paid = 1');
       }
       for (final Map<String, Object?> r in rows) {
-        (out['$pre${r['did']}'] ??= <Map<String, Object?>>[]).add(<String, Object?>{...r, 't': t});
+        (out['$pre${r['did']}'] ??= <Map<String, Object?>>[])
+            .add(<String, Object?>{...r, 't': t});
       }
     } catch (_) {/* ستون ارز در پایگاه خیلی قدیمی */}
   }
@@ -512,14 +667,18 @@ bool _lineCounts(String table, String? type, String? staged) {
   return false;
 }
 
-void _applyLines(PartyAccount a, PartyEntry e, List<Map<String, Object?>>? lines, String? type, String? staged) {
+void _applyLines(PartyAccount a, PartyEntry e,
+    List<Map<String, Object?>>? lines, String? type, String? staged) {
   if (lines == null) return;
-  final double sign = e.isPurchase ? 1 : -1; // پرداخت به فروشنده بدهی ما را کم می‌کند (+)، دریافت از خریدار طلب را (−)
+  final double sign = e.isPurchase
+      ? 1
+      : -1; // پرداخت به فروشنده بدهی ما را کم می‌کند (+)، دریافت از خریدار طلب را (−)
   for (final Map<String, Object?> l in lines) {
     if (!_lineCounts(l['t'] as String, type, staged)) continue;
     final String? lc = _fxCcy(l['ccy']);
     final double dca = ((l['dca'] as num?) ?? 0).toDouble();
-    if (e.ccy != null && lc != e.ccy && dca > 0) { // v93: به ارز دیگر پرداخت شده ⇒ به ارز فاکتور کم می‌شود (همان سرور)
+    if (e.ccy != null && lc != e.ccy && dca > 0) {
+      // v93: به ارز دیگر پرداخت شده ⇒ به ارز فاکتور کم می‌شود (همان سرور)
       a.addCcy(e.ccy, sign * dca);
       e.settledCcy += dca;
       continue;
@@ -539,7 +698,9 @@ Future<List<XchMove>> loadXchMoves() async {
   try {
     final rows = await EntityStore.I.list('xch_moves');
     // list() جدیدترین را اول می‌دهد (rowid DESC) ⇒ برعکس تا ترتیب ثبت حفظ شود، بعد مرتب‌سازی پایدار بر اساس تاریخ
-    return xchSorted(<XchMove>[for (final Map<String, dynamic> r in rows.reversed) XchMove.fromRow(r)]);
+    return xchSorted(<XchMove>[
+      for (final Map<String, dynamic> r in rows.reversed) XchMove.fromRow(r)
+    ]);
   } catch (_) {
     return <XchMove>[];
   }
@@ -547,7 +708,9 @@ Future<List<XchMove>> loadXchMoves() async {
 
 /// v91 p5 (خالص): اثر حرکت‌های صراف روی حساب طرف‌ها — آینهٔ pb_xch_apply_sums سرور.
 /// [rialPerStored] = ۱ برای مستأجر ریالی، ۱۰ برای تومانی (مبالغ IRR حرکت‌ها ریال‌اند).
-void applyXchMoves(Map<String, PartyAccount> map, List<XchMove> moves, PartyAccount Function(String?) acc, {int rialPerStored = 1}) {
+void applyXchMoves(Map<String, PartyAccount> map, List<XchMove> moves,
+    PartyAccount Function(String?) acc,
+    {int rialPerStored = 1}) {
   if (moves.isEmpty) return;
   final XchRun run = xchRun(moves);
   for (int i = 0; i < moves.length; i++) {
@@ -563,8 +726,10 @@ void applyXchMoves(Map<String, PartyAccount> map, List<XchMove> moves, PartyAcco
       final PartyAccount p = acc(m.party);
       p.dates.add(dt);
       final bool sale = m.kind == 'cust_paid';
-      final double ccyAmt = m.ccy == 'IRR' ? m.amountCcy / rialPerStored : m.amountCcy;
-      final double db = r.db / rialPerStored; // v92: سمت صراف = تغییر دفتری (اگر لات مخالف را ببندد با سود/زیان)
+      final double ccyAmt =
+          m.ccy == 'IRR' ? m.amountCcy / rialPerStored : m.amountCcy;
+      final double db = r.db /
+          rialPerStored; // v92: سمت صراف = تغییر دفتری (اگر لات مخالف را ببندد با سود/زیان)
       if (db >= 0) {
         e.sold += db;
       } else {
@@ -604,7 +769,8 @@ void applyXchMoves(Map<String, PartyAccount> map, List<XchMove> moves, PartyAcco
 Future<List<PartyAccount>> loadParties() async {
   final d = await AppDb.I.db;
   final map = <String, PartyAccount>{};
-  PartyAccount acc(String? name) => map.putIfAbsent(partyKey(name), () => PartyAccount(partyKey(name)));
+  PartyAccount acc(String? name) =>
+      map.putIfAbsent(partyKey(name), () => PartyAccount(partyKey(name)));
 
   final purchases = await d.rawQuery('''
       SELECT p.id AS id, p.seller AS party, p.date AS date, p.type_name AS label,
@@ -615,17 +781,19 @@ Future<List<PartyAccount>> loadParties() async {
              COALESCE((SELECT SUM(amount) FROM cheque_inst WHERE payment_id = pay.id AND paid = 1), 0) AS hp
       FROM purchases p LEFT JOIN payments pay ON pay.purchase_id = p.id
       WHERE p.is_mix = 0''');
-  final lines = await _paidLinesByDoc(d); // v91 p5: ردیف‌های پرداخت‌شده با ارزشان
+  final lines =
+      await _paidLinesByDoc(d); // v91 p5: ردیف‌های پرداخت‌شده با ارزشان
   for (final r in purchases) {
     final net = (r['net'] as num).toDouble();
     final total = net * (r['price'] as num).toDouble();
-    final settled = _settledOf(r['pt'] as String?, r['st'] as String?, r['lp'] as num,
-        r['cp'] as num, r['hp'] as num);
+    final settled = _settledOf(r['pt'] as String?, r['st'] as String?,
+        r['lp'] as num, r['cp'] as num, r['hp'] as num);
     final a = acc(r['party'] as String?);
     a.bought += total;
     a.paid += settled;
     final String? ccy = _fxCcy(r['ccy']);
-    final double totalCcy = ccy == null ? 0 : net * ((r['pccy'] as num?) ?? 0).toDouble();
+    final double totalCcy =
+        ccy == null ? 0 : net * ((r['pccy'] as num?) ?? 0).toDouble();
     final e = PartyEntry(
       isPurchase: true,
       id: r['id'] as int,
@@ -644,7 +812,8 @@ Future<List<PartyAccount>> loadParties() async {
     } else {
       a.addCcy(ccy, -totalCcy);
     }
-    _applyLines(a, e, lines['p${e.id}'], r['pt'] as String?, r['st'] as String?);
+    _applyLines(
+        a, e, lines['p${e.id}'], r['pt'] as String?, r['st'] as String?);
   }
 
   final sales = await d.rawQuery('''
@@ -658,13 +827,14 @@ Future<List<PartyAccount>> loadParties() async {
   for (final r in sales) {
     final net = (r['net'] as num).toDouble();
     final total = net * (r['price'] as num).toDouble();
-    final settled = _settledOf(r['rt'] as String?, r['st'] as String?, r['lp'] as num,
-        r['cp'] as num, r['hp'] as num);
+    final settled = _settledOf(r['rt'] as String?, r['st'] as String?,
+        r['lp'] as num, r['cp'] as num, r['hp'] as num);
     final a = acc(r['party'] as String?);
     a.sold += total;
     a.received += settled;
     final String? ccy = _fxCcy(r['ccy']);
-    final double totalCcy = ccy == null ? 0 : ((r['tccy'] as num?) ?? 0).toDouble();
+    final double totalCcy =
+        ccy == null ? 0 : ((r['tccy'] as num?) ?? 0).toDouble();
     final e = PartyEntry(
       isPurchase: false,
       id: r['id'] as int,
@@ -683,7 +853,8 @@ Future<List<PartyAccount>> loadParties() async {
     } else {
       a.addCcy(ccy, totalCcy);
     }
-    _applyLines(a, e, lines['s${e.id}'], r['rt'] as String?, r['st'] as String?);
+    _applyLines(
+        a, e, lines['s${e.id}'], r['rt'] as String?, r['st'] as String?);
   }
 
   // برگشت از فروش: ارزش کالای برگشتی (V) از طلب ما کم می‌شود؛ مبلغی که نقد/چکی به خریدار پس داده‌ایم (R) دوباره به طلب اضافه می‌شود.
@@ -696,7 +867,10 @@ Future<List<PartyAccount>> loadParties() async {
     final a = acc(r['party'] as String?);
     a.sold -= (r['total'] as num).toDouble();
     a.received -= (r['refund'] as num).toDouble();
-    a.addCcy('IRR', -((r['total'] as num).toDouble() - (r['refund'] as num).toDouble())); // v91 p5
+    a.addCcy(
+        'IRR',
+        -((r['total'] as num).toDouble() -
+            (r['refund'] as num).toDouble())); // v91 p5
   }
 
   // برگشت از خرید (قرینهٔ برگشت از فروش؛ همان منطق سرور returns.php: bought −= V، paid −= R).
@@ -710,22 +884,28 @@ Future<List<PartyAccount>> loadParties() async {
     final a = acc(r['party'] as String?);
     a.bought -= (r['total'] as num).toDouble();
     a.paid -= (r['refund'] as num).toDouble();
-    a.addCcy('IRR', (r['total'] as num).toDouble() - (r['refund'] as num).toDouble()); // v91 p5
+    a.addCcy(
+        'IRR',
+        (r['total'] as num).toDouble() -
+            (r['refund'] as num).toDouble()); // v91 p5
   }
 
   // طرف‌حساب‌هایی که دستی تعریف شده‌اند (حتی اگر هنوز خرید/فروشی نداشته باشند)
   for (final r in await d.query('parties')) {
-    acc(r['name'] as String?).types.addAll(partyTypesOf(r['types'])); // v91 p5: نوع‌ها (ستون types از سرور)
+    acc(r['name'] as String?).types.addAll(
+        partyTypesOf(r['types'])); // v91 p5: نوع‌ها (ستون types از سرور)
   }
 
   // دفتر قرض و وام · v92 فاز ج: بازپرداخت به ارزش دفتری (قرض ارزی)، مانده به ارز قرض
   final int loanMult = AppDb.I.moneyUnit == 'rial' ? 1 : 10;
   final LoanMatch lm = loanMatch(await loadLoanRows(db: d), loanMult);
-  for (final r in await d.query('loan_entries', orderBy: 'date DESC, id DESC')) {
+  for (final r
+      in await d.query('loan_entries', orderBy: 'date DESC, id DESC')) {
     final a = acc(r['party'] as String?);
     final kind = (r['kind'] as String?) ?? '';
     final LoanRes? lr = lm.entries['${r['uid']}'];
-    final amount = lr == null ? (r['amount'] as num).toDouble() : lr.carry / loanMult;
+    final amount =
+        lr == null ? (r['amount'] as num).toDouble() : lr.carry / loanMult;
     switch (kind) {
       case 'given':
         a.loanGiven += amount;
@@ -743,7 +923,10 @@ Future<List<PartyAccount>> loadParties() async {
         continue;
     }
     final bool fx = lr != null && lr.ccy != 'IRR';
-    a.addCcy(fx ? lr.ccy : 'IRR', (loanKindIsIn(kind) ? -1 : 1) * (fx ? lr.amountCcy : amount)); // v91 p5 · v92: قرض ارزی به ارز خودش
+    a.addCcy(
+        fx ? lr.ccy : 'IRR',
+        (loanKindIsIn(kind) ? -1 : 1) *
+            (fx ? lr.amountCcy : amount)); // v91 p5 · v92: قرض ارزی به ارز خودش
     a.dates.add(DateTime.parse(r['date'] as String));
     a.loans.add(LoanEntry(
       id: (r['id'] as num).toInt(),
@@ -754,7 +937,9 @@ Future<List<PartyAccount>> loadParties() async {
       note: r['note'] as String?,
       ccy: lr?.ccy ?? 'IRR',
       ccyAmount: lr?.amountCcy ?? 0,
-      fxRate: (r['fx_rate'] as num?)?.toDouble() ?? double.tryParse('${r['fx_rate'] ?? ''}') ?? 0,
+      fxRate: (r['fx_rate'] as num?)?.toDouble() ??
+          double.tryParse('${r['fx_rate'] ?? ''}') ??
+          0,
       realized: lr?.realized ?? 0,
       open: (lm.loans['${r['uid']}']?.open4 ?? 0) / 10000,
       loanRef: r['loan_ref'] as String?,
@@ -800,7 +985,8 @@ Future<List<CashFlow>> loadCashFlows({
   final start = DateTime(from.year, from.month, from.day);
   final endEx = DateTime(to.year, to.month, to.day + 1);
   bool inRange(DateTime d) => !d.isBefore(start) && d.isBefore(endEx);
-  bool matches(String name) => partyKeyFilter == null || partyKey(name) == partyKeyFilter;
+  bool matches(String name) =>
+      partyKeyFilter == null || partyKey(name) == partyKeyFilter;
 
   final db = AppDb.I;
   for (final r in await db.allReceiptTransactions()) {
@@ -822,11 +1008,14 @@ Future<List<CashFlow>> loadCashFlows({
   try {
     for (final Settlement s in await loadSettlements()) {
       for (final StlLeg l in s.legs) {
-        if (l.k != 'direct') continue; // صراف: پول ما وقتی جابه‌جا می‌شود که با صراف تسویه کنیم؛ چک: هنگام وصول/پاس
-        final DateTime? dt = DateTime.tryParse((l.date ?? '').isNotEmpty ? l.date! : s.date);
+        if (l.k != 'direct')
+          continue; // صراف: پول ما وقتی جابه‌جا می‌شود که با صراف تسویه کنیم؛ چک: هنگام وصول/پاس
+        final DateTime? dt =
+            DateTime.tryParse((l.date ?? '').isNotEmpty ? l.date! : s.date);
         if (dt == null || !inRange(dt) || !matches(s.party)) continue;
         final double rial = l.amount * (l.ccy == 'IRR' ? 1 : l.rate);
-        if (rial > 0) out.add(CashFlow(dt, rial / mult, s.dir == 'recv', s.party, false));
+        if (rial > 0)
+          out.add(CashFlow(dt, rial / mult, s.dir == 'recv', s.party, false));
       }
     }
     for (final XchMove m in await loadXchMoves()) {
@@ -834,7 +1023,9 @@ Future<List<CashFlow>> loadCashFlows({
       final DateTime? dt = DateTime.tryParse(m.date);
       if (dt == null || !inRange(dt) || !matches(m.exchanger)) continue;
       final double rial = m.payAmount * (m.payCcy == 'IRR' ? 1 : m.payRate);
-      if (rial > 0) out.add(CashFlow(dt, rial / mult, m.kind == 'xch_paid_us', m.exchanger, false));
+      if (rial > 0)
+        out.add(CashFlow(
+            dt, rial / mult, m.kind == 'xch_paid_us', m.exchanger, false));
     }
   } catch (_) {/* بخش شناسنامه/صراف هنوز روی سرور فعال نیست */}
   if (includeLoans) {
@@ -842,7 +1033,8 @@ Future<List<CashFlow>> loadCashFlows({
       final dt = DateTime.parse(r['date'] as String);
       final name = '${r['party'] ?? ''}';
       if (!inRange(dt) || !matches(name)) continue;
-      out.add(CashFlow(dt, (r['amount'] as num).toDouble(), loanKindIsIn('${r['kind']}'), name, true));
+      out.add(CashFlow(dt, (r['amount'] as num).toDouble(),
+          loanKindIsIn('${r['kind']}'), name, true));
     }
   }
   return out;
