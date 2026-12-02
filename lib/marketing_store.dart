@@ -154,6 +154,14 @@ class MkStore {
     return <(int, String)>[for (final MapEntry<int, String> e in m.entries) (e.key, e.value)];
   }
 
+  /// v96: حذف مشتری (فقط مدیر؛ سرور هم بررسی می‌کند) — تاریخچهٔ پیگیری‌هایش هم حذف می‌شود؛ فروش‌ها (سند تجاری) می‌مانند.
+  Future<void> deleteLead(String leadUid) async {
+    for (final Map<String, dynamic> a in (await EntityStore.I.list(actsE)).where((Map<String, dynamic> a) => a['lead_uid'] == leadUid)) {
+      await EntityStore.I.delete(actsE, '${a['uid']}');
+    }
+    await EntityStore.I.delete(leadsE, leadUid);
+  }
+
   /// سپردن مشتری به بازاریاب دیگر (فقط مدیر).
   Future<void> assign(String leadUid, int staffId, String staffName) async {
     final Map<String, dynamic>? l = await lead(leadUid);

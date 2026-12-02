@@ -709,6 +709,28 @@ class _PfEditorState extends State<PfEditor> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
       if (!t)
         _section('اطلاعات این پیش‌فاکتور', <Widget>[
+          // v96: زبان خروجی — فارسی = پیش‌فاکتور ساده و راست‌چین با همان بخش‌ها
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const <ButtonSegment<String>>[
+                ButtonSegment<String>(value: 'en', label: Text('انگلیسی (قالب رنگی)')),
+                ButtonSegment<String>(value: 'fa', label: Text('فارسی (ساده، راست‌چین)')),
+              ],
+              selected: <String>{d.lang},
+              onSelectionChanged: (Set<String> v) {
+                d.lang = v.first;
+                _changed();
+              },
+            ),
+          ),
+          if (d.lang == 'fa')
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('متن‌ها را می‌توانید فارسی بنویسید؛ عنوان‌ها و متن‌های پیش‌فرض قالب (مثل Packing، Deposit، مدارک و مشخصات کیفی) در خروجی خودکار فارسی می‌شوند. تاریخ شمسی چاپ می‌شود.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54)),
+            ),
           Row(children: <Widget>[
             Expanded(child: _f('No.', d.number, (String v) => d.number = v.trim())),
             const SizedBox(width: 6),

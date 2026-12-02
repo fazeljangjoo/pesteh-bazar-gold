@@ -601,7 +601,8 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
             'referral',
             'cold',
             'social',
-            'other'
+            'other',
+            'inbound', // v96: خودشان تماس گرفته‌اند
           ],
           defaultValue: 'other'),
       EntityField('source_detail', 'جزئیات منبع', 'string',

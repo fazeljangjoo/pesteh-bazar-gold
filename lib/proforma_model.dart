@@ -42,6 +42,8 @@ class PfData {
   // ---- اطلاعات کلی ----
   String seller, buyer, footer, ccy, signLeft, signRight;
   String number, date; // date = yyyy-MM-dd (میلادی)
+  /// v96: زبان خروجی: en = قالب رنگی انگلیسی، fa = پیش‌فاکتور فارسی ساده و راست‌چین
+  String lang;
   int nextNo; // فقط قالب: شمارهٔ پیشنهادی بعدی
   List<PfItem> items;
   List<PfPair> payment, info, bank, quality;
@@ -64,6 +66,7 @@ class PfData {
     this.signRight = 'Buyer',
     this.number = '',
     this.date = '',
+    this.lang = 'en',
     this.nextNo = 1,
     List<PfItem>? items,
     List<PfPair>? payment,
@@ -96,7 +99,7 @@ class PfData {
         'company': company, 'tagline': tagline, 'title': title, if (withLogo) 'logo': logo,
         'c_primary': cPrimary, 'c_accent': cAccent, 'c_light': cLight, 'c_tagline': cTagline,
         'seller': seller, 'buyer': buyer, 'footer': footer, 'ccy': ccy, 'sign_left': signLeft, 'sign_right': signRight,
-        'number': number, 'date': date, 'next_no': nextNo,
+        'number': number, 'date': date, 'next_no': nextNo, 'lang': lang,
         'items': <Map<String, dynamic>>[for (final PfItem i in items.take(kPfMaxRows)) i.toJson()],
         'payment': <Map<String, dynamic>>[for (final PfPair p in payment.take(kPfMaxRows)) p.toJson()],
         'info': <Map<String, dynamic>>[for (final PfPair p in info.take(kPfMaxRows)) p.toJson()],
@@ -128,6 +131,7 @@ class PfData {
       signRight: s('sign_right', 'Buyer'),
       number: s('number', ''),
       date: s('date', ''),
+      lang: s('lang', 'en') == 'fa' ? 'fa' : 'en',
       nextNo: _num(m['next_no']).toInt() < 1 ? 1 : _num(m['next_no']).toInt(),
       items: <PfItem>[for (final Object? e in (m['items'] as List?) ?? const <Object?>[]) if (e is Map) PfItem.fromJson(e)],
       payment: pairs('payment'),

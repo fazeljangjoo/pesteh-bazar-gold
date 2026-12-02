@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'pdf_service.dart';
+import 'proforma_export_fa.dart';
 import 'proforma_model.dart';
 
 /// v96 — خروجی پیش‌فاکتور صادراتی: PDF (چاپ/اشتراک) و Word (.docx) با همان چیدمان و رنگ‌های قالب.
@@ -24,7 +25,8 @@ class PfExport {
 
   static Future<File> pdf(PfData d) async {
     await PdfService.ensureFonts();
-    final Uint8List bytes = await pdfBytes(d, theme: PdfService.theme());
+    // v96: پیش‌فاکتور فارسی ⇒ قالب ساده و راست‌چین
+    final Uint8List bytes = d.lang == 'fa' ? await PfExportFa.pdfBytes(d, theme: PdfService.theme()) : await pdfBytes(d, theme: PdfService.theme());
     final Directory dir = await getTemporaryDirectory();
     final File f = File(p.join(dir.path, '${fileBase(d)}.pdf'));
     await f.writeAsBytes(bytes);
@@ -198,7 +200,7 @@ class PfExport {
   static Future<File> docx(PfData d) async {
     final Directory dir = await getTemporaryDirectory();
     final File f = File(p.join(dir.path, '${fileBase(d)}.docx'));
-    await f.writeAsBytes(docxBytes(d));
+    await f.writeAsBytes(d.lang == 'fa' ? PfExportFa.docxBytes(d) : docxBytes(d)); // v96
     return f;
   }
 

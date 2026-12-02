@@ -2,10 +2,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 
 import 'access_ui.dart' show AccessHomeScreen;
 import 'db.dart' show AppDb;
 import 'entity_store.dart' show EntityStore;
+import 'fmt.dart' show Fmt;
 import 'import_engine.dart' show kMkLeadImportKind;
 import 'import_screen.dart';
 import 'marketing_calc.dart';
@@ -526,6 +528,21 @@ class _MkLeadScreenState extends State<MkLeadScreen> {
     await _load();
   }
 
+  /// v96: حذف مشتری (فقط مدیر)
+  Future<void> _delete(Map<String, dynamic> l) async {
+    final int n = _sales.length;
+    final String warn = n > 0 ? '\nاین مشتری ${faNum(n, dec: 0)} فروش ثبت‌شده دارد؛ فروش‌ها در گزارش‌ها و امتیاز بازاریاب می‌مانند.' : '';
+    if (!await confirm(context, 'مشتری «${l['name'] ?? ''}» و تاریخچهٔ پیگیری‌هایش حذف شود؟$warn')) return;
+    try {
+      await MkStore.I.deleteLead(widget.uid);
+      if (!mounted) return;
+      snack(context, 'مشتری حذف شد');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) snack(context, '$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<void> _stage(String st) async {
     if (st == 'won') {
       await mkSetStageWon(context, widget.uid); // v96: بدون فرم اجباری
@@ -561,6 +578,7 @@ class _MkLeadScreenState extends State<MkLeadScreen> {
           if (MkStore.I.isManager)
             IconButton(tooltip: 'سپردن به بازاریاب دیگر', icon: const Icon(Icons.swap_horiz), onPressed: () => _go(MkAssignScreen(leadUid: widget.uid, current: l))),
           if (canEdit) IconButton(tooltip: 'ویرایش', icon: const Icon(Icons.edit_outlined), onPressed: () => _go(MkLeadFormScreen(uid: widget.uid))),
+          if (MkStore.I.isManager) IconButton(tooltip: 'حذف مشتری', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(l)), // v96
         ],
       ),
       floatingActionButton: canEdit
@@ -651,12 +669,26 @@ class _StageStepper extends StatelessWidget {
     final int cur = kMkStages.indexOf(stage);
     return Wrap(spacing: 6, runSpacing: 6, children: <Widget>[
       for (int i = 0; i < kMkStages.length; i++)
-        ActionChip(
-          avatar: Icon(kMkStageIcons[kMkStages[i]], size: 16, color: i == cur ? Colors.white : kMkStageColors[kMkStages[i]]),
-          label: Text(kMkStageLabels[kMkStages[i]]!, style: TextStyle(color: i == cur ? Colors.white : null, fontWeight: i == cur ? FontWeight.bold : null)),
-          backgroundColor: i == cur ? kMkStageColors[kMkStages[i]] : null,
-          onPressed: i == cur ? null : () => onTap(kMkStages[i]),
-        ),
+        // v96: مرحلهٔ فعلی سفید/غیرفعال نمی‌شود؛ رنگ خودش را دارد با حاشیه و هالهٔ نور دورش
+        if (i == cur)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: <BoxShadow>[BoxShadow(color: kMkStageColors[kMkStages[i]]!.withValues(alpha: 0.55), blurRadius: 12, spreadRadius: 1)],
+            ),
+            child: Chip(
+              avatar: Icon(kMkStageIcons[kMkStages[i]], size: 16, color: kMkStageColors[kMkStages[i]]),
+              label: Text(kMkStageLabels[kMkStages[i]]!, style: TextStyle(color: kMkStageColors[kMkStages[i]], fontWeight: FontWeight.bold)),
+              backgroundColor: kMkStageColors[kMkStages[i]]!.withValues(alpha: 0.14),
+              side: BorderSide(color: kMkStageColors[kMkStages[i]]!, width: 2),
+            ),
+          )
+        else
+          ActionChip(
+            avatar: Icon(kMkStageIcons[kMkStages[i]], size: 16, color: kMkStageColors[kMkStages[i]]),
+            label: Text(kMkStageLabels[kMkStages[i]]!),
+            onPressed: () => onTap(kMkStages[i]),
+          ),
     ]);
   }
 }
@@ -998,7 +1030,8 @@ class MkSaleFormScreen extends StatefulWidget {
 
 class _MkSaleFormScreenState extends State<MkSaleFormScreen> {
   late final TextEditingController _tons = TextEditingController(text: widget.sale?['tons'] == null ? '' : plain(widget.sale!['tons'] as num));
-  late final TextEditingController _value = TextEditingController(text: widget.sale?['deal_value'] == null ? '' : plain(widget.sale!['deal_value'] as num));
+  // v96: مبلغ قرارداد سه‌رقم‌سه‌رقم جدا می‌شود (مثل بقیهٔ فیلدهای مبلغ)
+  late final TextEditingController _value = TextEditingController(text: widget.sale?['deal_value'] == null ? '' : Fmt.liveGroup(plain(widget.sale!['deal_value'] as num)));
   late final TextEditingController _note = TextEditingController(text: '${widget.sale?['note'] ?? ''}');
   late String _ccy = '${widget.sale?['ccy'] ?? 'USD'}';
   late String? _product = widget.sale?['product'] as String?;
@@ -1077,6 +1110,7 @@ class _MkSaleFormScreenState extends State<MkSaleFormScreen> {
                 child: TextField(
                     controller: _value,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: <TextInputFormatter>[ThousandsInputFormatter()],
                     decoration: const InputDecoration(labelText: 'مبلغ قرارداد', prefixIcon: Icon(Icons.payments_outlined), border: OutlineInputBorder())),
               ),
               const SizedBox(width: 8),

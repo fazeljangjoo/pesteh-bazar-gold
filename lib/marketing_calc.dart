@@ -43,6 +43,7 @@ const Map<String, String> kMkSourceLabels = <String, String>{
   'referral': 'معرفی',
   'cold': 'تماس سرد',
   'social': 'شبکهٔ اجتماعی',
+  'inbound': 'خودشان تماس گرفته‌اند', // v96
   'other': 'سایر',
 };
 
@@ -128,6 +129,7 @@ String mkSourceKey(String raw) {
   if (has(<String>['علی‌بابا', 'علی بابا', 'alibaba', 'b2b', 'tradekey', 'made-in-china', 'indiamart', 'ec21'])) return 'b2b';
   if (has(<String>['معرفی', 'معرف', 'referral', 'refer', 'دوست', 'همکار'])) return 'referral';
   if (has(<String>['تماس سرد', 'cold'])) return 'cold';
+  if (has(<String>['خودشان تماس', 'خودش تماس', 'تماس گرفت', 'inbound', 'contacted us'])) return 'inbound'; // v96
   if (has(<String>['اینستاگرام', 'instagram', 'تلگرام', 'telegram', 'واتساپ', 'whatsapp', 'facebook', 'فیسبوک', 'شبکه', 'social', 'youtube', 'یوتیوب', 'tiktok'])) return 'social';
   if (has(<String>['سایت', 'وب', 'website', 'web', 'google', 'گوگل', 'سرچ', 'search', 'www', 'http'])) return 'website';
   return 'other';
