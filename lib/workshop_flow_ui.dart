@@ -7,6 +7,8 @@ import 'entity_store.dart' show EntityStore;
 import 'fmt.dart' show Fmt;
 import 'form_settings.dart' show FormSettingsLocal;
 import 'perms.dart';
+import 'lot_search_picker.dart'; // v103
+import 'proc_lots_line.dart' show procLotsLine; // v103
 import 'processing_flow_ui.dart' show ChainSortDialog, askEndReport, procAvgOg, procChainCard, procReportRows, wsMoistureRows; // v85 + v86
 import 'processing_ui.dart' show ProcessingStore;
 import 'returns_ui.dart' show ReturnsHelp;
@@ -62,18 +64,26 @@ class WsLotPicker {
   WsLotPicker._();
   static bool get serverIds => StaffPerms.I.isWorkshopOperatorOnly;
 
+  /// «کد · فروشنده · نوع · وزن» (کد اول می‌ماند: ارسال input_add آن را جدا می‌کند). v103: فروشنده برای جست‌وجو.
+  static String _label(Map<String, dynamic> l, double rem) => <String>[
+        '${l['code'] ?? ''}',
+        if ('${l['seller'] ?? ''}'.trim().isNotEmpty) '${l['seller']}'.trim(),
+        '${l['type_name'] ?? ''}',
+        '${faNum(rem, dec: 3)} کیلو',
+      ].join(' · ');
+
   static Future<Map<String, String>> load() async {
     final Map<String, String> lots = <String, String>{};
     if (serverIds) {
       final Map<String, dynamic> r = await StockApi.call('workshop.lots');
       for (final Map<String, dynamic> l in ReturnsHelp.maps(r['items'])) {
         final double rem = ReturnsHelp.d(l['remaining']);
-        if (rem > 0) lots['${l['id']}'] = '${l['code'] ?? ''} · ${l['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو';
+        if (rem > 0) lots['${l['id']}'] = _label(l, rem);
       }
       return lots;
     }
     for (final Map<String, dynamic> r in await localLots()) {
-      lots['${r['id']}'] = '${r['code'] ?? ''} · ${r['type_name'] ?? ''} · ${faNum(ReturnsHelp.d(r['remaining']), dec: 3)} کیلو';
+      lots['${r['id']}'] = _label(r, ReturnsHelp.d(r['remaining']));
     }
     return lots;
   }
@@ -273,6 +283,15 @@ class WsLotInfo {
   /// «دسته نوع» (مثلاً «دهنبست اکبری»).
   String get pistachio => <String>[category, type].where((String s) => s.isNotEmpty).join(' ');
 }
+
+/// v103: ردیف انتخاب لات با جست‌وجو (نام لات/کد، فروشنده، نوع، دسته).
+LotPickItem<String> wsLotPickItem(WsLotInfo l) => LotPickItem<String>(
+      value: l.key,
+      title: l.isKout ? 'کوت: ${l.who}' : l.who,
+      selectedText: '${l.who}  ·  ${l.code}',
+      subtitle: '${l.code}  ·  ${l.pistachio}  ·  ${_kg(l.remaining)} کیلو',
+      search: '${l.code} ${l.seller} ${l.type} ${l.category}',
+    );
 
 class WsCrackData {
   const WsCrackData(this.lots, this.lines);
@@ -729,30 +748,13 @@ class _WorkshopOpenFormScreenState extends State<WorkshopOpenFormScreen> {
 
   /// انتخاب لات (فهرست با نام مالک/کوت و کد).
   Widget _lotDropdown(_LotRow r, String label) {
-    final List<WsLotInfo> lots = _lotChoices;
-    return DropdownButtonFormField<String>(
-      key: ValueKey<String>('lot-${identityHashCode(r)}-$_op-${lots.length}'),
-      isExpanded: true,
-      initialValue: lots.any((WsLotInfo l) => l.key == r.lot) ? r.lot : null,
-      itemHeight: 56,
-      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-      selectedItemBuilder: (_) => <Widget>[
-        for (final WsLotInfo l in lots) Align(alignment: AlignmentDirectional.centerStart, child: Text('${l.who}  ·  ${l.code}', overflow: TextOverflow.ellipsis)),
-      ],
-      items: <DropdownMenuItem<String>>[
-        for (final WsLotInfo l in lots)
-          DropdownMenuItem<String>(
-            value: l.key,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(l.isKout ? 'کوت: ${l.who}' : l.who, overflow: TextOverflow.ellipsis),
-                Text('${l.code}  ·  ${l.pistachio}  ·  ${_kg(l.remaining)} کیلو', style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor), overflow: TextOverflow.ellipsis),
-              ],
-            ),
-          ),
-      ],
+    // v103: لاتی که در ردیف دیگری انتخاب شده در فهرست این ردیف نمی‌آید (مثل کوت v100) + جست‌وجو
+    final Set<String> taken = <String>{for (final _LotRow x in _rows) if (!identical(x, r) && x.lot != null) x.lot!};
+    final List<WsLotInfo> lots = _lotChoices.where((WsLotInfo l) => !taken.contains(l.key)).toList();
+    return LotPickField<String>(
+      label: label,
+      value: lots.any((WsLotInfo l) => l.key == r.lot) ? r.lot : null,
+      items: <LotPickItem<String>>[for (final WsLotInfo l in lots) wsLotPickItem(l)],
       onChanged: (String? v) => setState(() {
         r.lot = v;
         _fillAll(r);
@@ -1145,8 +1147,11 @@ Widget wsOpTile(BuildContext context, Map<String, dynamic> o, VoidCallback onTap
     child: ListTile(
       leading: Icon(open ? Icons.pending_actions : (ok == false ? Icons.warning_amber_rounded : Icons.factory_outlined), color: open ? Colors.blue : (ok == false ? Colors.orange : null)),
       title: Text('${wsOpTitle(o)}${'${o['owner'] ?? ''}'.isEmpty ? '' : '  •  ${o['owner']}'}  •  $state'),
-      subtitle: Text('${jalaliDate('${o['started_at'] ?? o['date'] ?? ''}')}${o['closed_at'] == null ? '' : ' تا ${jalaliDate('${o['closed_at']}')}'}\n'
-          'ورودی ${_kg(o['input_kg'])} · خروجی ${_kg(o['output_kg'])} · افت ${_kg(o['loss_kg'])} کیلو'),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: <Widget>[
+        procLotsLine(context, o), // v103: پستهٔ این عملیات
+        Text('${jalaliDate('${o['started_at'] ?? o['date'] ?? ''}')}${o['closed_at'] == null ? '' : ' تا ${jalaliDate('${o['closed_at']}')}'}\n'
+            'ورودی ${_kg(o['input_kg'])} · خروجی ${_kg(o['output_kg'])} · افت ${_kg(o['loss_kg'])} کیلو'),
+      ]),
       isThreeLine: true,
       onTap: onTap,
     ),
@@ -1569,6 +1574,9 @@ class _WorkshopOpScreenState extends State<WorkshopOpScreen> {
       return;
     }
     if (!mounted) return;
+    // v103: لاتی که همین حالا ورودی این عملیات است دوباره در فهرست نمی‌آید
+    final Set<String> usedCodes = <String>{for (final Map<String, dynamic> r in _ins) if ('${r['code'] ?? ''}'.isNotEmpty) '${r['code']}'};
+    lots.removeWhere((String k, String v) => usedCodes.contains(v.split(' · ').first));
     String? lot;
     final TextEditingController kg = TextEditingController();
     final bool? ok = await showDialog<bool>(
@@ -1577,14 +1585,16 @@ class _WorkshopOpScreenState extends State<WorkshopOpScreen> {
         builder: (BuildContext c, StateSetter set) => AlertDialog(
           title: const Text('افزودن ورودی'),
           content: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: lot,
-              decoration: const InputDecoration(labelText: 'لات', border: OutlineInputBorder()),
-              items: <DropdownMenuItem<String>>[
-                for (final MapEntry<String, String> e in lots.entries) DropdownMenuItem<String>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: (String? v) => set(() => lot = v),
+            SizedBox(
+              width: 360,
+              child: LotPickField<String>( // v103: با جست‌وجو
+                label: 'لات',
+                value: lot,
+                items: <LotPickItem<String>>[
+                  for (final MapEntry<String, String> e in lots.entries) LotPickItem<String>(value: e.key, title: e.value),
+                ],
+                onChanged: (String? v) => set(() => lot = v),
+              ),
             ),
             const SizedBox(height: 8),
             TextField(

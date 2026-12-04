@@ -192,6 +192,7 @@ const Map<String, String> _kExactFa = <String, String>{
   'شاخص کیفی لات (رطوبت/ایراد)': 'شاخص کیفی لات (رطوبت و ایراد) را ثبت کرد',
   'سند افتتاحیه سال بعد': 'سند افتتاحیهٔ سال بعد را صادر کرد',
   'تنظیمات جداسازی': 'تنظیمات جداسازی را تغییر داد',
+  'برگشت امانی': 'کالای امانی را برگرداند', // v103
 };
 
 /// پیشوند اسمِ عمل ← فعل گذشته. ترتیب مهم است (طولانی‌تر اول).
@@ -221,6 +222,8 @@ const List<List<String>> _kPrefixVerb = <List<String>>[
   <String>['ورود ', 'وارد کرد'],
   <String>['قطعی‌سازی ', 'قطعی کرد'],
   <String>['ابطال ', 'باطل کرد'],
+  <String>['دریافت ', 'دریافت کرد'], // v103
+  <String>['تحویل ', 'تحویل داد'], // v103
 ];
 
 const Map<String, String> _kVerbFa = <String, String>{'create': 'ایجاد', 'update': 'ویرایش', 'delete': 'حذف'};
@@ -378,9 +381,28 @@ String _fxAdjustSentence(String summary) {
 
 /// جملهٔ فارسیِ «چه کرد» برای یک ردیف ممیزی؛ هرگز کلید خام، شناسه یا JSON برنمی‌گرداند.
 String auditWhat(Map<String, dynamic> row) {
+  final String detail = auditSubject(row);
+  final String what = _auditWhatBase(row);
+  return detail.isEmpty ? what : '$what — $detail';
+}
+
+/// v103: جزء «روی کدام پسته» که سرور بعد از « — » به شرح می‌چسباند،
+/// مثل «(شکست شمارهٔ ۱۲) علی رضایی · اکبری · خندان (لات A-12)». خالی اگر نباشد.
+String auditSubject(Map<String, dynamic> row) {
+  final String summary = _s(row['summary']);
+  if (summary.startsWith('تسعیر ارز')) return '';
+  final int d = summary.indexOf(' — ');
+  return d > 0 ? _clean(summary.substring(d + 3)) : '';
+}
+
+String _auditWhatBase(Map<String, dynamic> row) {
   final String action = _s(row['action']);
   final String entity = _s(row['entity']);
-  final String summary = _s(row['summary']);
+  String summary = _s(row['summary']);
+  if (!summary.startsWith('تسعیر ارز')) {
+    final int d = summary.indexOf(' — '); // v103: جزء پسته جدا نوشته می‌شود (auditSubject)
+    if (d > 0) summary = summary.substring(0, d).trim();
+  }
   final String label = auditEntityFa(entity);
   String out = '';
   if (action.startsWith('import.')) out = _importSentence(summary);

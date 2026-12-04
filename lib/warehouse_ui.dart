@@ -9,6 +9,7 @@ import 'entity_store.dart';
 import 'form_layout.dart';
 import 'license_service.dart';
 import 'sync_service.dart';
+import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
 import 'utils.dart';
 import 'widgets.dart';
 
@@ -474,13 +475,12 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
   Widget build(BuildContext context) {
     final bool wide = kWideForm(context);
     final double g = kFormGap;
-    final Widget lotF = DropdownButtonFormField<int>(
+    final Widget lotF = LotPickField<int>( // v103: با جست‌وجو
+      label: 'قلم انبار',
       value: _lot,
-      isExpanded: true,
-      decoration: const InputDecoration(labelText: 'قلم انبار', border: OutlineInputBorder()),
-      items: <DropdownMenuItem<int>>[
+      items: <LotPickItem<int>>[
         for (final l in _lots)
-          DropdownMenuItem<int>(value: l['id'] as int, child: Text(_lotTitle(l), overflow: TextOverflow.ellipsis)),
+          LotPickItem<int>(value: l['id'] as int, title: _lotTitle(l), search: '${l['seller'] ?? ''}'),
       ],
       onChanged: (int? v) => setState(() => _lot = v),
     );

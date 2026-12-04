@@ -14,6 +14,7 @@ import 'perms.dart'; // v91 p3
 import 'returns_ui.dart' show ReturnsHelp;
 import 'sync_service.dart';
 import 'fmt.dart' show Fmt;
+import 'lot_search_picker.dart' show lotSearchMatch; // v103
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'form_layout.dart';
@@ -819,7 +820,7 @@ class _SeparationFormState extends State<SeparationForm> with EditGuard<Separati
       if (_ownOut.contains(id)) return false; // v91 p3: خروجیِ همین جداسازی ورودی آن نمی‌شود
       if (_sel[id] ?? false) return true;
       if (_avail(e) <= 0.0005) return false;
-      return q.isEmpty || '${e['code']} ${e['category_name']} ${e['type_name']}'.contains(q);
+      return lotSearchMatch(q, '${e['code']} ${e['category_name']} ${e['type_name']} ${e['seller'] ?? ''}'); // v103: فروشنده هم
     }).toList();
     final double g = kFormGap;
     final bool wide = kWideForm(context);
@@ -828,7 +829,7 @@ class _SeparationFormState extends State<SeparationForm> with EditGuard<Separati
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: TextField(
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جستجوی کد یا نوع', border: OutlineInputBorder(), isDense: true),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجو: نام لات، فروشنده، نوع یا دسته', border: OutlineInputBorder(), isDense: true),
           onChanged: (String v) => setState(() => _query = v),
         ),
       ),

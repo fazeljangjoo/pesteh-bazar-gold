@@ -6,6 +6,7 @@ import 'form_layout.dart';
 import 'perms.dart';
 import 'processing_ui.dart' show ProcessingStore;
 import 'returns_ui.dart' show ReturnsHelp;
+import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
 import 'utils.dart';
 import 'widgets.dart' show JalaliDateField;
 import 'warehouse_ui.dart' show StockApi, StockApiException;
@@ -130,7 +131,7 @@ class _WorkshopFormScreenState extends State<WorkshopFormScreen> {
         for (final Map<String, dynamic> l in ReturnsHelp.maps(r['items'])) {
           final double rem = ReturnsHelp.d(l['remaining']);
           if (rem <= 0) continue;
-          lots['${l['id']}'] = '${l['code'] ?? ''} · ${l['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو';
+          lots['${l['id']}'] = '${l['code'] ?? ''} · ${'${l['seller'] ?? ''}'.trim().isEmpty ? '' : '${l['seller']} · '}${l['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو'; // v103: فروشنده برای جست‌وجو
         }
         if (mounted) setState(() => _lots = lots);
       } on StockApiException catch (e) {
@@ -144,7 +145,7 @@ class _WorkshopFormScreenState extends State<WorkshopFormScreen> {
     for (final Map<String, dynamic> r in rows) {
       final double rem = ReturnsHelp.d(r['remaining']);
       if (rem <= 0 || ReturnsHelp.d(r['is_mix']) == 3) continue;
-      lots['${r['id']}'] = '${r['code'] ?? ''} · ${r['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو';
+      lots['${r['id']}'] = '${r['code'] ?? ''} · ${'${r['seller'] ?? ''}'.trim().isEmpty ? '' : '${r['seller']} · '}${r['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو'; // v103
       prices['${r['id']}'] = ReturnsHelp.d(r['price']);
     }
     if (mounted) {
@@ -425,13 +426,13 @@ class _WorkshopFormScreenState extends State<WorkshopFormScreen> {
             children: <Widget>[
               Expanded(
                 flex: 3,
-                child: DropdownButtonFormField<String>(
-                  isExpanded: true,
+                    child: LotPickField<String>( // v103: جست‌وجو + لات انتخاب‌شده در ردیف دیگر نمی‌آید
+                      label: 'لات',
                   value: _inputs[idx].lotLocalId,
-                  decoration: const InputDecoration(labelText: 'لات', border: OutlineInputBorder()),
-                  items: <DropdownMenuItem<String>>[
+                      items: <LotPickItem<String>>[
                     for (final MapEntry<String, String> e in _lots.entries)
-                      DropdownMenuItem<String>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+                          if (e.key == _inputs[idx].lotLocalId || !_inputs.any((x) => !identical(x, _inputs[idx]) && x.lotLocalId == e.key))
+                            LotPickItem<String>(value: e.key, title: e.value),
                   ],
                   onChanged: (String? v) => setState(() => _inputs[idx].lotLocalId = v),
                 ),

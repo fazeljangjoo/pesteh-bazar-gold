@@ -2043,9 +2043,7 @@ class AppDb {
       final bool hold = wasHeld && unpriced; // هنوز بی‌فی ⇒ بیرون از موجودی؛ با ثبت فی ⇒ کل وزن و گونی وارد موجودی
       final newSmallRem = (v['small_sack_count'] as double) - usedSmall;
       final newLargeRem = (v['large_sack_count'] as double) - usedLarge;
-      if (newSmallRem < -1e-6 || newLargeRem < -1e-6) {
-        throw Exception('تعداد گونی نمی‌تواند از گونیِ تاکنون مصرف‌شدهٔ این خرید کمتر باشد');
-      }
+      // v103: ویرایش خرید مسدود نمی‌شود؛ تعداد گونی کمتر از مصرف‌شده = اصلاح شمارش ⇒ باقی‌ماندهٔ گونی صفر (آینهٔ سرور)
       final upd = <String, Object?>{
         ...v,
         'remaining': hold ? 0.0 : _r(net - sold, 3),

@@ -13,6 +13,7 @@ import 'form_layout.dart' show kWideForm;
 import 'perms.dart' show StaffPerms;
 import 'processing_ui.dart' show ProcessingStore, ProcWriteResult;
 import 'returns_ui.dart' show ReturnsHelp;
+import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup, WhOption;
 import 'widgets.dart' show pickDate;
@@ -561,7 +562,7 @@ class _CrackFormScreenState extends State<CrackFormScreen> {
       for (final Map<String, dynamic> l in ReturnsHelp.maps(r['items'])) {
         final double rem = ReturnsHelp.d(l['remaining']);
         if (rem <= 0) continue;
-        srcs.add(_LotSrc('${l['id']}', '${l['code'] ?? ''} · ${l['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو', rem));
+        srcs.add(_LotSrc('${l['id']}', '${l['code'] ?? ''} · ${'${l['seller'] ?? ''}'.isEmpty ? '' : '${l['seller']} · '}${l['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو', rem));
       }
     } on StockApiException catch (e) {
       try {
@@ -571,7 +572,7 @@ class _CrackFormScreenState extends State<CrackFormScreen> {
           final int lid = (r['id'] as num).toInt();
           final int? sid = await AppDb.I.serverIdOf('pur', lid) ?? await AppDb.I.aliasOf('pur', lid);
           if (sid == null || sid <= 0) continue; // هنوز به سرور نرسیده
-          srcs.add(_LotSrc('$sid', '${r['code'] ?? ''} · ${r['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو', rem));
+          srcs.add(_LotSrc('$sid', '${r['code'] ?? ''} · ${'${r['seller'] ?? ''}'.isEmpty ? '' : '${r['seller']} · '}${r['type_name'] ?? ''} · ${faNum(rem, dec: 3)} کیلو', rem));
         }
       } catch (_) {}
       if (srcs.isEmpty) err = e.message;
@@ -683,11 +684,10 @@ class _CrackFormScreenState extends State<CrackFormScreen> {
               _lotsRedLine(_lotsLoadError!),
               TextButton.icon(onPressed: _loadLotOptions, icon: const Icon(Icons.refresh), label: const Text('تلاش دوباره')),
             ],
-            DropdownButtonFormField<String>(
+            LotPickField<String>( // v103: با جست‌وجو
+              label: 'لات مبدأ (الزامی)',
               value: _lotSource,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'لات مبدأ (الزامی)', border: OutlineInputBorder()),
-              items: <DropdownMenuItem<String>>[for (final _LotSrc s in _lotSources) DropdownMenuItem<String>(value: s.id, child: Text(s.label, overflow: TextOverflow.ellipsis))],
+              items: <LotPickItem<String>>[for (final _LotSrc s in _lotSources) LotPickItem<String>(value: s.id, title: s.label)],
               onChanged: (String? v) => setState(() => _lotSource = v),
             ),
             if (src != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('موجودی لات مبدأ: ${faNum(src.remaining, dec: 3)} کیلو')),

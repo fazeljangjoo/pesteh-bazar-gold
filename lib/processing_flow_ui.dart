@@ -13,7 +13,8 @@ import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup, WhOption;
 import 'widgets.dart' show JalaliDateField;
 import 'workshop_calc.dart';
-import 'workshop_flow_ui.dart' show WsCat, WsCats, WsCrackData, WsCrackLine, WsLotInfo, WsLotPicker, WsOutputDialog;
+import 'workshop_flow_ui.dart' show WsCat, WsCats, WsCrackData, WsCrackLine, WsLotInfo, WsLotPicker, WsOutputDialog, wsLotPickItem;
+import 'lot_search_picker.dart'; // v103
 import 'workshop_ui.dart' show wsParseNum;
 import 'ws_shifts_ui.dart' show WsShiftsCard, wsShiftReportRows; // v86
 import 'pdf_output.dart' show PdfOutput; // v86
@@ -751,7 +752,8 @@ class _ProcOrderFormScreenState extends State<ProcOrderFormScreen> {
 
   Widget _paidCard(int idx) {
     final _PaidIn r = _paidIns[idx];
-    final List<WsLotInfo> lots = _info.values.where(_lotAllowed).toList();
+    final Set<String> taken = <String>{for (final _PaidIn x in _paidIns) if (!identical(x, r) && x.lot != null) x.lot!}; // v103
+    final List<WsLotInfo> lots = _info.values.where((WsLotInfo l) => _lotAllowed(l) && !taken.contains(l.key)).toList();
     final String? err = _paidRowError(idx);
     TextField f(TextEditingController c, String l) => TextField(controller: c, enabled: !r.all, keyboardType: _numKb, decoration: _dec(l), onChanged: (_) => setState(() {}));
     return Card(
@@ -761,15 +763,11 @@ class _ProcOrderFormScreenState extends State<ProcOrderFormScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
           Row(children: <Widget>[
             Expanded(
-              child: DropdownButtonFormField<String>(
-                key: ValueKey<String>('pl-${identityHashCode(r)}-$_op-${lots.length}'),
-                isExpanded: true,
-                initialValue: lots.any((WsLotInfo l) => l.key == r.lot) ? r.lot : null,
-                decoration: _dec('لات انبار'),
-                items: <DropdownMenuItem<String>>[
-                  for (final WsLotInfo l in lots)
-                    DropdownMenuItem<String>(value: l.key, child: Text('${l.who}  ·  ${l.code}  ·  ${l.pistachio}  ·  ${_kg(l.remaining)} کیلو', overflow: TextOverflow.ellipsis)),
-                ],
+              // v103: لات انتخاب‌شده در ورودی دیگر نمی‌آید + جست‌وجو
+              child: LotPickField<String>(
+                label: 'لات انبار',
+                value: lots.any((WsLotInfo l) => l.key == r.lot) ? r.lot : null,
+                items: <LotPickItem<String>>[for (final WsLotInfo l in lots) wsLotPickItem(l)],
                 onChanged: (String? v) => setState(() {
                   r.lot = v;
                   _fillAll(r);

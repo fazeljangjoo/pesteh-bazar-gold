@@ -14,6 +14,7 @@ import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'returns_ui.dart' show ReturnsHelp;
 import 'sync_service.dart';
+import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
 import 'utils.dart';
 import 'widgets.dart' show JalaliDateField;
 import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup, WhOption;
@@ -592,7 +593,7 @@ class _ConsignmentFormScreenState extends State<ConsignmentFormScreen> {
       final Map<String, String> lots = <String, String>{};
       for (final Map<String, dynamic> r in rows) {
         if (_n(r['is_mix']) != 0 || _n(r['remaining']) <= 0) continue; // own, unsold lots only
-        lots['${r['id']}'] = '${r['code'] ?? ''} · ${r['type_name'] ?? ''} · ${_kg(r['remaining'])} کیلو';
+        lots['${r['id']}'] = '${r['code'] ?? ''} · ${'${r['seller'] ?? ''}'.trim().isEmpty ? '' : '${r['seller']} · '}${r['type_name'] ?? ''} · ${_kg(r['remaining'])} کیلو'; // v103
       }
       if (!mounted) return;
       setState(() => _lots = lots);
@@ -799,13 +800,13 @@ class _ConsignmentFormScreenState extends State<ConsignmentFormScreen> {
             controller: l.name,
             decoration: const InputDecoration(labelText: 'نوع کالا', border: OutlineInputBorder()),
           )
-        : DropdownButtonFormField<String>(
+        : LotPickField<String>( // v103: جست‌وجو + لات انتخاب‌شده در ردیف دیگر نمی‌آید
+            label: 'لات انبار',
             value: l.lotLocalId,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'لات انبار', border: OutlineInputBorder()),
-            items: <DropdownMenuItem<String>>[
+            items: <LotPickItem<String>>[
               for (final MapEntry<String, String> e in _lots.entries)
-                DropdownMenuItem<String>(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+                if (e.key == l.lotLocalId || !_lines.any((_Line x) => !identical(x, l) && x.lotLocalId == e.key))
+                  LotPickItem<String>(value: e.key, title: e.value),
             ],
             onChanged: (String? v) => setState(() => l.lotLocalId = v),
           );

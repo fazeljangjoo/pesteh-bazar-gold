@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'db.dart';
 import 'entity_store.dart' show EntityStore; // v94: کوت در جریان همگام
 import 'license_service.dart';
+import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
 import 'lot_print.dart' show LotPrintInput, buildLotDetailsPdf, lotWho; // v100
 import 'mix_blend_calc.dart'; // v100
 import 'pdf_output.dart' show PdfOutput;
@@ -649,30 +650,21 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
     // v100: لاتی که در ردیف دیگری انتخاب شده در فهرست این ردیف نمی‌آید
     final Set<int> taken = <int>{for (final x in _rows) if (!identical(x, r) && x.lot != null) x.lot!};
     final List<Map<String, dynamic>> lots = _lots.where((e) => !taken.contains(e['id'] as int)).toList();
-    return DropdownButtonFormField<int>(
-      key: ValueKey('ml-${identityHashCode(r)}-${lots.length}'),
-      initialValue: cur == null ? null : r.lot,
-      isExpanded: true,
-      itemHeight: 56,
-      decoration: const InputDecoration(labelText: 'لات', border: OutlineInputBorder()),
-      selectedItemBuilder: (_) => [
-        for (final e in lots) Align(alignment: AlignmentDirectional.centerStart, child: Text('${_who(e)}  ·  ${e['code'] ?? ''}', overflow: TextOverflow.ellipsis)),
-      ],
-      items: [
+    // v103: انتخاب با جست‌وجو (نام لات، فروشنده، نوع، دسته)
+    return LotPickField<int>(
+      label: 'لات',
+      value: cur == null ? null : r.lot,
+      items: <LotPickItem<int>>[
         for (final e in lots)
-          DropdownMenuItem<int>(
+          LotPickItem<int>(
             value: e['id'] as int,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_who(e), overflow: TextOverflow.ellipsis),
-              Text(
-                '${e['code'] ?? ''}  ·  ${e['category_name'] ?? ''} ${e['type_name'] ?? ''}'
+            title: _who(e),
+            selectedText: '${_who(e)}  ·  ${e['code'] ?? ''}',
+            subtitle: '${e['code'] ?? ''}  ·  ${e['category_name'] ?? ''} ${e['type_name'] ?? ''}'
                 '${e['ounce'] == null ? '' : '  ·  انس ${faNum(e['ounce'] as num, dec: 2)}'}'
                 '${e['gram'] == null ? '' : '  ·  گرم ${faNum(e['gram'] as num, dec: 2)}'}'
                 '  ·  ${faNum(_n(e['remaining']))} کیلو',
-                style: TextStyle(fontSize: 11, color: Theme.of(context).hintColor),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ]),
+            search: '${e['code'] ?? ''} ${e['seller'] ?? ''} ${e['type_name'] ?? ''} ${e['category_name'] ?? ''}',
           ),
       ],
       onChanged: (v) => _changed(() {

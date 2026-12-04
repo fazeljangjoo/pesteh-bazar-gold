@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'db.dart';
 import 'outside_ui.dart';
 import 'perms.dart';
+import 'proc_lots_line.dart' show procLotText, procLotsLine; // v103
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'returns_ui.dart' show ReturnsHelp;
@@ -19,7 +20,7 @@ import 'utils.dart';
 import 'widgets.dart' show JalaliDateField;
 import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup, WhOption;
 import 'workshop_calc.dart' show kWsGradeLabels, kWsOpLabels, kWsOpen;
-import 'processing_flow_ui.dart' show ProcOrderFormScreen, ProcReceiveScreen, askEndReport, procChainSection, procOpInfo, procPrintReport; // v82 + v85 + v86
+import 'processing_flow_ui.dart' show ProcOrderFormScreen, ProcReceiveScreen, askEndReport, procChainSection, procOpInfo, procPrintReport, procReportRows; // v82 + v85 + v86
 import 'workshop_reports_ui.dart' show CrackLineReportScreen; // v81
 import 'workshop_flow_ui.dart' show WorkshopOpScreen, WorkshopOpenFormScreen, wsOpTile; // فاز ۲: کارگاه مرحله‌ای
 import 'workshop_ui.dart' show WorkshopFormScreen, kWsBuyLabel, kWsCostFields, kWsMissingInputCost, wsCanCost, wsParseNum, wsReadOnlyField;
@@ -511,7 +512,10 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       child: ListTile(
         leading: Icon(rec ? Icons.call_received : Icons.call_made),
         title: Text('${kWsOpLabels['${o['op_type'] ?? ''}'] == null ? '' : '${kWsOpLabels['${o['op_type']}']}${'${o['prod_kind'] ?? ''}'.isEmpty ? '' : ' (${o['prod_kind']})'}  •  '}${o['party']}  •  ${_statusLabel('${o['status']}')}${rno.isEmpty ? '' : '  •  قبض $rno'}${own.isEmpty ? '' : '  •  $own'}'),
-        subtitle: Text('${jalaliDate('${o['date']}')}$yieldText\n$info'),
+        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: <Widget>[
+          procLotsLine(context, o), // v103: پستهٔ این عملیات
+          Text('${jalaliDate('${o['date']}')}$yieldText\n$info'),
+        ]),
         isThreeLine: true,
         onTap: () => _open(ProcessingDetailScreen(id: _n(o['id']).toInt())),
       ),
@@ -1153,13 +1157,17 @@ class _ProcessingDetailScreenState extends State<ProcessingDetailScreen> {
                       if (_int) _flowCard(),
                       if (!_int) _massCard(),
                       if (_int && wsCanCost() && '${_d['status']}' != kWsOpen) _costCard(),
+                      _figuresCard(), // v103: ارقام محاسبه‌شدهٔ شکست / سورت / آبخندان
                       const SizedBox(height: 8),
                       Text('ورودی‌ها', style: Theme.of(context).textTheme.titleMedium),
                       for (final dynamic x in (_d['inputs'] is List ? _d['inputs'] as List<dynamic> : <dynamic>[]))
                         if (x is Map)
                           ListTile(
                             dense: true,
-                            title: Text('${x['code'] ?? ''}  ${x['type_name'] ?? ''}'),
+                            // v103: پستهٔ ورودی — فروشنده · نوع، یا نام لات اگر تولید خود انبار است
+                            title: Text(x['is_mix'] == null && x['seller'] == null
+                                ? '${x['code'] ?? ''}  ${x['type_name'] ?? ''}'
+                                : '${procLotText(Map<String, dynamic>.from(x))}${'${x['code'] ?? ''}'.isEmpty || (x['is_mix'] == 1 || x['is_mix'] == 2) ? '' : '  ·  لات ${x['code']}'}'),
                             subtitle: Text('${_kg(x['kg'])} کیلو${(x['cost'] != null && !_int) ? '  •  بهای تمام‌شده ${_money(x['cost'])}' : ''}'),
                           ),
                       if ((_d['outputs'] is List) && (_d['outputs'] as List<dynamic>).isNotEmpty) ...<Widget>[
@@ -1198,6 +1206,53 @@ class _ProcessingDetailScreenState extends State<ProcessingDetailScreen> {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+
+  /// v103: ارقامی که هنگام ثبت عملیات حساب شد — خروجی به تفکیک درجه (کیلو و درصد از ورودی)، ضایعات/افت،
+  /// شکست (مغز/پوست/نشکن، گرم و پرت)، آبخندان (رطوبت و گرم)، سورت؛ همان ردیف‌های گزارش پایان فرایند (procReportRows).
+  Widget _figuresCard() {
+    final List<Map<String, dynamic>> outs = ReturnsHelp.maps(_d['outputs']);
+    final double inKg = _n(_d['input_kg']);
+    final Map<String, double> byGrade = <String, double>{};
+    for (final Map<String, dynamic> o in outs) {
+      final String g = '${o['grade'] ?? ''}';
+      byGrade[g] = (byGrade[g] ?? 0) + _n(o['kg']);
+    }
+    List<List<String>> rows;
+    try {
+      rows = procReportRows(_d);
+    } catch (_) {
+      rows = <List<String>>[];
+    }
+    if (byGrade.isEmpty && rows.isEmpty) return const SizedBox.shrink();
+    final String op = '${_d['op_type'] ?? ''}';
+    final String title = <String>[
+      'ارقام محاسبه‌شده',
+      if (kWsOpLabels[op] != null) kWsOpLabels[op]!,
+      if ('${_d['prod_kind'] ?? ''}'.isNotEmpty) '${_d['prod_kind']}',
+    ].join(' — ');
+    Widget kv(String k, String v, {bool bold = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+            Expanded(flex: 3, child: Text(k, style: TextStyle(color: Theme.of(context).hintColor))),
+            Expanded(flex: 4, child: Text(v, style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.w500))),
+          ]),
+        );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          kv('وزن ورودی', '${_kg(inKg)} کیلو', bold: true),
+          for (final MapEntry<String, double> e in byGrade.entries)
+            kv(kWsGradeLabels[e.key] ?? (e.key.isEmpty ? 'خروجی' : e.key), '${_kg(e.value)} کیلو${inKg > 0 ? '  (${faNum(e.value * 100 / inKg, dec: 2)}٪)' : ''}'),
+          if (_d['yield_pct'] != null) kv('بازدهی', '${faNum(_n(_d['yield_pct']), dec: 2)}٪'),
+          if (rows.isNotEmpty) const Divider(),
+          for (final List<String> r in rows) kv(r[0], r.length > 1 ? r[1] : '', bold: r.length > 2 && r[2] == 'b'),
+        ]),
       ),
     );
   }

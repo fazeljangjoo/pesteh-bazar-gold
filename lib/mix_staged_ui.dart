@@ -14,6 +14,7 @@ import 'purchase_pct_ui.dart' show PurchasePctCtl, PurchasePctSection;
 import 'returns_ui.dart' show ReturnsHelp;
 import 'separation_form.dart' show SeparationsScreen;
 import 'sync_service.dart';
+import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException, WarehousePicker;
 import 'widgets.dart';
@@ -522,14 +523,17 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
         child: Column(children: <Widget>[
           Row(children: <Widget>[
             Expanded(
-              child: DropdownButtonFormField<int>(
-                key: ValueKey<String>('in-${identityHashCode(r)}-${choices.length}-${r.lot}'),
-                initialValue: choices.any((l) => ReturnsHelp.d(l['id']).toInt() == r.lot) ? r.lot : null,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'لات ورودی', border: OutlineInputBorder(), isDense: true),
-                items: <DropdownMenuItem<int>>[
+              child: LotPickField<int>( // v103: با جست‌وجو
+                label: 'لات ورودی',
+                value: choices.any((l) => ReturnsHelp.d(l['id']).toInt() == r.lot) ? r.lot : null,
+                items: <LotPickItem<int>>[
                   for (final Map<String, dynamic> l in choices)
-                    DropdownMenuItem<int>(value: ReturnsHelp.d(l['id']).toInt(), child: Text(_lotLabel(l), overflow: TextOverflow.ellipsis)),
+                    LotPickItem<int>(
+                      value: ReturnsHelp.d(l['id']).toInt(),
+                      title: _lotLabel(l),
+                      subtitle: '${l['category_name'] ?? ''} ${l['type_name'] ?? ''}'.trim(),
+                      search: '${l['code'] ?? ''} ${l['seller'] ?? ''} ${l['type_name'] ?? ''} ${l['category_name'] ?? ''}',
+                    ),
                 ],
                 onChanged: (int? v) => setState(() => r.lot = v),
               ),
