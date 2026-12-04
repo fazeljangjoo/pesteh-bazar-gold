@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesteh_bazar/doc_schedule.dart';
 import 'package:pesteh_bazar/payment_batches_ui.dart' show nearestNames;
+import 'package:pesteh_bazar/settle_calc.dart' show StlDoc;
 import 'package:pesteh_bazar/xch_calc.dart';
 
 SchedPay _pay(String date, double amount, {String? legacy}) =>
@@ -50,6 +51,41 @@ void main() {
     expect(nearestNames('علی رضائی', names).first, 'علی رضایی'); // ئ/ی typo
     expect(nearestNames('پسته', names), <String>['شرکت پسته طلایی']);
     expect(nearestNames('', names), isEmpty);
+  });
+
+  group('v99: payment lands on the nearest due across invoices', () {
+    StlDoc doc(int id, String date) =>
+        StlDoc(t: 'purchase', id: id, party: 'ف', ccy: 'IRR', rate: 1, date: date, total4: 0, book: 0);
+    DueSlot slot(StlDoc d, String date, int amount) => DueSlot(d, date, 'i$date', amount * 10000);
+    final StlDoc a = doc(1, '2026-01-01'), b = doc(2, '2026-02-01'), c = doc(3, '2026-02-01');
+
+    test('nearest due date first, even if it belongs to a newer purchase; a due three months away is left alone', () {
+      final List<DueSlot> s = <DueSlot>[slot(a, '2026-06-01', 100), slot(b, '2026-03-01', 70)];
+      final DueAlloc r = dueAllocate(s, 50 * 10000);
+      expect(r.tie, isNull);
+      expect(r.alloc, <(String, int)>[('p2', 50 * 10000)]);
+    });
+
+    test('overflow moves on to the next due', () {
+      final DueAlloc r = dueAllocate(<DueSlot>[slot(a, '2026-06-01', 100), slot(b, '2026-03-01', 70)], 100 * 10000);
+      expect(r.alloc, <(String, int)>[('p2', 70 * 10000), ('p1', 30 * 10000)]);
+    });
+
+    test('same due date ⇒ older pistachio purchase first', () {
+      final DueAlloc r = dueAllocate(<DueSlot>[slot(b, '2026-03-01', 70), slot(a, '2026-03-01', 70)], 50 * 10000);
+      expect(r.tie, isNull);
+      expect(r.alloc, <(String, int)>[('p1', 50 * 10000)]);
+    });
+
+    test('same due date and same purchase date ⇒ the accountant chooses; covering both needs no choice', () {
+      final List<DueSlot> s = <DueSlot>[slot(b, '2026-03-01', 70), slot(c, '2026-03-01', 40)];
+      final DueAlloc ask = dueAllocate(s, 50 * 10000);
+      expect(ask.tie!.map((DueSlot x) => x.docKey).toSet(), <String>{'p2', 'p3'});
+      final DueAlloc picked = dueAllocate(s, 50 * 10000, first: <String>['p3']);
+      expect(picked.tie, isNull);
+      expect(picked.alloc, <(String, int)>[('p3', 40 * 10000), ('p2', 10 * 10000)]);
+      expect(dueAllocate(s, 110 * 10000).tie, isNull);
+    });
   });
 
   test('rate-back of a 20M remainder (250,000 ⇒ 270,000) matches the server numbers', () {

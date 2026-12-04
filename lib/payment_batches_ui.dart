@@ -1,7 +1,7 @@
 // v98: فهرست پرداخت صراف — لیستی از «نام صاحب حساب، شماره حساب/شبا، مبلغ» که برای صراف فرستاده می‌شود.
 // هر ردیف به طرف‌حسابی وصل است که پول از حسابش کم می‌شود (ممکن است صاحب حساب کس دیگری باشد).
 // صدور فهرست هیچ اثر مالی ندارد. پس از واریز صراف، حسابدار هر ردیف را کامل یا جزئی «تأیید» می‌کند (= شناسنامهٔ پرداخت از طریق صراف،
-// FIFO روی قدیمی‌ترین فاکتور/سررسید طرف‌حساب). ماندهٔ پرداخت‌نشده با «برگشت مانده» بسته می‌شود: همان نرخ ⇒ بی‌اثر؛
+// v99: روی نزدیک‌ترین سررسید باز طرف‌حساب؛ هم‌تاریخ ⇒ پستهٔ قدیمی‌تر؛ باز هم برابر ⇒ انتخاب حسابدار). ماندهٔ پرداخت‌نشده با «برگشت مانده» بسته می‌شود: همان نرخ ⇒ بی‌اثر؛
 // نرخ دیگر ⇒ حرکت صراف xch_adjust (سود/زیان ارزی روی حساب صراف). بعد می‌توان همان مبلغ را با نرخ جدید در ردیف/فهرست تازه گذاشت.
 import 'dart:convert';
 import 'dart:io';
@@ -17,8 +17,9 @@ import 'ledger.dart' show loadParties, PartyAccount, partyKey;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
-import 'settle_calc.dart' show kQ, stlQ4, stlFmt4;
-import 'settle_data.dart' show saveSettlement, stlRialPerStored;
+import 'doc_schedule.dart' show DueAlloc, DueSlot, dueAllocate, loadDocGoods, loadSchedStates, partyDueSlots;
+import 'settle_calc.dart' show StlState, kQ, stlQ4, stlFmt4;
+import 'settle_data.dart' show loadStlState, saveSettlement, stlRialPerStored;
 import 'utils.dart' show jalaliDateFromDt, parseNum, faCcy, faNum;
 import 'widgets.dart' show confirm, dateField, infoRow, snack;
 
@@ -690,7 +691,7 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
     await EntityStore.I.save(_kEntity, changes, uid: widget.batchUid, patch: true);
   }
 
-  /// تأیید پرداخت یک ردیف: مبلغ واقعاً واریزشده (به ارز واریز) ⇒ شناسنامهٔ پرداخت پیوندخورده (FIFO روی فاکتورها/سررسیدهای طرف‌حساب)
+  /// تأیید پرداخت یک ردیف: مبلغ واقعاً واریزشده (به ارز واریز) ⇒ شناسنامهٔ پرداخت پیوندخورده (v99: به ترتیب نزدیک‌ترین سررسید، تخصیص دستی به فاکتورها)
   Future<void> _approve(BatchLine l) async {
     final TextEditingController amt = TextEditingController(text: _outAmount(l.payCcy, l.leftPay));
     DateTime date = DateTime.now();
@@ -731,6 +732,9 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
     if (share4 <= 0) return snack(context, 'این ردیف قبلاً کامل تأیید شده است');
     final double share = share4 / kQ;
     final double fund = l.debtCcy == l.fundCcy ? share : double.parse(l.fundOf(x).toStringAsFixed(4));
+    // v99: نشستن روی نزدیک‌ترین سررسید (تاریخ سررسید، سپس پستهٔ قدیمی‌تر؛ هم‌رتبه ⇒ انتخاب حسابدار)
+    final List<(String, int)>? alloc = await _dueOrder(l, share4, _iso(date));
+    if (alloc == null || !mounted) return;
     setState(() => _busy = true);
     try {
       await saveSettlement(<String, dynamic>{
@@ -739,7 +743,11 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
         'party': l.party,
         'ccy': l.debtCcy,
         'amount_ccy': double.parse(stlFmt4(share4)),
-        'alloc_mode': 'fifo',
+        'alloc_mode': 'manual',
+        'alloc': <Map<String, dynamic>>[
+          for (final (String k, int q) in alloc)
+            <String, dynamic>{'t': 'purchase', 'id': int.parse(k.substring(1)), 'amt': double.parse(stlFmt4(q))},
+        ],
         'legs': <Map<String, dynamic>>[
           <String, dynamic>{
             'lid': EntityStore.newUid(),
@@ -763,6 +771,57 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
       if (mounted) snack(context, 'ثبت ناموفق بود: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// v99: سهم هر فاکتور خرید طرف‌حساب به ترتیب نزدیک‌ترین سررسید. چند سررسید هم‌تاریخ با پستهٔ هم‌تاریخ ⇒ حسابدار انتخاب می‌کند.
+  /// null = انصراف. باقی‌مانده بیش از سررسیدها علی‌الحساب می‌ماند (مثل قبل).
+  Future<List<(String, int)>?> _dueOrder(BatchLine l, int share4, String date) async {
+    final StlState st = await loadStlState();
+    final List<DueSlot> slots =
+        partyDueSlots(st, await loadSchedStates(state: st), party: l.party, ccy: l.debtCcy, dir: 'pay', date: date);
+    Map<String, String>? goods;
+    final List<String> first = <String>[];
+    while (true) {
+      final DueAlloc r = dueAllocate(slots, share4, first: first);
+      if (r.tie == null) return r.alloc;
+      goods ??= await loadDocGoods(slots.map((DueSlot s) => s.docKey));
+      if (!mounted) return null;
+      final Map<String, int> byDoc = <String, int>{};
+      final Map<String, DueSlot> rep = <String, DueSlot>{};
+      for (final DueSlot s in r.tie!) {
+        byDoc[s.docKey] = (byDoc[s.docKey] ?? 0) + s.open4;
+        rep[s.docKey] ??= s;
+      }
+      final Map<String, String> g = goods;
+      final String? pick = await showDialog<String>(
+        context: context,
+        builder: (BuildContext c) => SimpleDialog(
+          title: const Text('کدام سررسید اول پرداخت شود؟'),
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                  'این سررسیدها هم‌تاریخ‌اند و پسته‌شان هم در یک روز خریده شده است؛ مبلغ تأیید همه را نمی‌پوشاند.',
+                  style: Theme.of(c).textTheme.bodySmall),
+            ),
+            for (final String k in byDoc.keys)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c, k),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('${rep[k]!.doc.label} — مانده ${batchAmount(rep[k]!.doc.ccy, byDoc[k]! / kQ)}'),
+                  subtitle: Text(<String>[
+                    'سررسید ${jalaliDateFromDt(DateTime.tryParse(rep[k]!.date) ?? DateTime.now())}',
+                    if ((g[k] ?? '').isNotEmpty) g[k]!,
+                  ].join('\n')),
+                ),
+              ),
+          ],
+        ),
+      );
+      if (pick == null) return null;
+      first.add(pick);
     }
   }
 

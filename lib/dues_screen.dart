@@ -4,6 +4,7 @@ import 'fmt.dart' show Fmt;
 import 'dart:io';
 
 import 'cheque_ui.dart';
+import 'doc_schedule.dart' show loadDocGoods; // v99
 import 'doc_schedule_ui.dart' show openDocSchedule; // v98
 import 'live_query.dart';
 import 'ledger.dart';
@@ -38,6 +39,22 @@ class DuesScreen extends StatefulWidget {
 
 class _DuesScreenState extends State<DuesScreen> {
   _DueFilter _filter = _DueFilter.all;
+  Map<String, String> _goods = <String, String>{}; // v99: شرح پستهٔ هر فاکتور
+
+  String? _goodsOf(DueItem i) =>
+      i.goods ?? (i.docId == null ? null : _goods['${i.docType == 'sale' ? 's' : 'p'}${i.docId}']);
+
+  /// v99: سررسیدها + شرح پستهٔ فاکتورهایشان
+  Future<List<DueItem>> _loadAll() async {
+    final List<DueItem> l = await loadDues();
+    try {
+      _goods = await loadDocGoods(<String>{
+        for (final DueItem i in l)
+          if (i.docId != null && i.goods == null) '${i.docType == 'sale' ? 's' : 'p'}${i.docId}'
+      });
+    } catch (_) {}
+    return l;
+  }
 
   Future<void> _cancelNotification(DueItem i) async {
     try {
@@ -79,7 +96,7 @@ class _DuesScreenState extends State<DuesScreen> {
 
   /// v98: چاپ فهرست سررسیدهای باز (راست‌چین)
   Future<void> _print(List<DueItem> list) async {
-    final List<String> headers = <String>['تاریخ', 'نوع', 'طرف‌حساب', 'فاکتور', 'چک', 'مبلغ برنامه', 'مانده'];
+    final List<String> headers = <String>['تاریخ', 'نوع', 'طرف‌حساب', 'فاکتور', 'پسته', 'چک', 'مبلغ برنامه', 'مانده'];
     final List<List<String>> rows = <List<String>>[
       for (final DueItem i in list)
         <String>[
@@ -87,6 +104,7 @@ class _DuesScreenState extends State<DuesScreen> {
           '${i.receivable ? 'دریافتنی' : 'پرداختنی'} ${i.kind}',
           i.party,
           i.docId == null ? '' : '${i.docType == 'sale' ? 'فروش' : 'خرید'} #${i.docId}',
+          _goodsOf(i) ?? '',
           <String>[if ((i.ref ?? '').isNotEmpty) i.ref!, if ((i.bank ?? '').isNotEmpty) i.bank!].join(' '),
           i.originalAmount == null ? '' : (i.ccy == 'IRR' ? Fmt.money(i.originalAmount!) : faCcy(i.ccy, i.originalAmount!, dec: 2)),
           i.ccy != 'IRR' && i.ccyAmount != null ? faCcy(i.ccy, i.ccyAmount!, dec: 2) : Fmt.money(i.amount),
@@ -128,7 +146,7 @@ class _DuesScreenState extends State<DuesScreen> {
         ),
       ]),
       body: LiveQuery<List<DueItem>>(
-        load: loadDues,
+        load: _loadAll,
         builder: (context, snap) {
           if (snap.hasError) {
             return Center(child: Text('خطا: ${snap.error}'));
@@ -248,7 +266,7 @@ class _DuesScreenState extends State<DuesScreen> {
         title: Text(
             '${i.receivable ? 'دریافت از' : 'پرداخت به'} ${i.party.isEmpty ? 'بدون نام' : i.party}'),
         subtitle: Text(
-            '$extra\n${jalaliDateFromDt(i.date)} • ${dueWhen(i.date)}',
+            '$extra${_goodsOf(i) == null ? '' : '\n${_goodsOf(i)}'}\n${jalaliDateFromDt(i.date)} • ${dueWhen(i.date)}',
             style: TextStyle(color: isLate ? scheme.error : null)),
         isThreeLine: true,
         trailing: Column(

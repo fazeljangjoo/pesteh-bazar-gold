@@ -11,7 +11,8 @@ import 'db.dart';
 import 'entity_store.dart';
 import 'ledger.dart' show DueItem, partyKey;
 import 'settle_calc.dart';
-import 'xch_calc.dart' show XchMove;
+import 'utils.dart' show faNum, jalaliDate;
+import 'xch_calc.dart' show XchMove, xchPartyKey;
 import 'settle_data.dart';
 
 const String kSchedEntity = 'doc_schedules';
@@ -407,6 +408,7 @@ Future<List<DueItem>> loadScheduleDues({Map<String, DocSchedState>? states}) asy
   final Map<String, DocSchedState> all = states ?? await loadSchedStates();
   final int mult = stlRialPerStored;
   final List<DueItem> out = <DueItem>[];
+  final Map<String, String> goods = await loadDocGoods(all.keys); // v99
   for (final DocSchedState s in all.values) {
     final StlDoc d = s.doc;
     for (final SchedItemState i in s.items) {
@@ -436,8 +438,160 @@ Future<List<DueItem>> loadScheduleDues({Map<String, DocSchedState>? states}) asy
         batchReduced: i.paid4 > 0,
         originalAmount: d.ccy == 'IRR' ? i.amount4 / kQ / mult : i.amount4 / kQ,
         itemId: i.item.id,
+        goods: goods[s.schedule.key],
       ));
     }
+  }
+  return out;
+}
+
+/// v99: یک سررسید باز طرف‌حساب برای ترتیب نشستن پرداخت (بخش بدون سررسید فاکتور هم یک ردیف است)
+class DueSlot {
+  final StlDoc doc;
+  final String date; // تاریخ سررسید؛ فاکتور بدون برنامه ⇒ تاریخ فاکتور
+  final String? itemId; // null ⇒ بخش بدون سررسید
+  final int open4;
+  const DueSlot(this.doc, this.date, this.itemId, this.open4);
+  String get docKey => doc.key;
+}
+
+/// v99: سررسیدهای باز فاکتورهای یک طرف‌حساب (همان ارز و جهت، فاکتورهای تا تاریخ پرداخت). سقف هر فاکتور = ماندهٔ واقعی آن.
+List<DueSlot> partyDueSlots(StlState st, Map<String, DocSchedState> sched,
+    {required String party, required String ccy, required String dir, required String date}) {
+  final String side = dir == 'recv' ? 'sale' : 'purchase';
+  final String pk = xchPartyKey(party);
+  final List<DueSlot> out = <DueSlot>[];
+  for (final StlDoc d in st.docs.values) {
+    if (d.isLoan || d.t != side || d.ccy != ccy || xchPartyKey(d.party) != pk || d.date.compareTo(date) > 0) continue;
+    int open = st.match.docs[d.key]?.open4 ?? 0;
+    if (open <= 0) continue;
+    final DocSchedState? s = sched[d.key];
+    final List<SchedItemState> items = s?.items ?? const <SchedItemState>[];
+    for (final SchedItemState i in items) {
+      if (open <= 0) break;
+      if (i.open4 <= 0) continue;
+      final int t = i.open4 < open ? i.open4 : open;
+      out.add(DueSlot(d, i.item.date, i.item.id, t));
+      open -= t;
+    }
+    if (open > 0) out.add(DueSlot(d, items.isEmpty ? d.date : items.last.item.date, null, open));
+  }
+  return out;
+}
+
+/// v99: نتیجهٔ ترتیب: سهم هر فاکتور (به ترتیب نشستن) یا چند سررسید هم‌تاریخِ پستهٔ هم‌تاریخ که حسابدار باید یکی را انتخاب کند
+class DueAlloc {
+  final List<(String, int)> alloc; // (کلید فاکتور، سهم)
+  final List<DueSlot>? tie; // سررسیدهای هم‌رتبه (فاکتورهای مختلف) که پرداخت همه‌شان را نمی‌پوشاند
+  const DueAlloc(this.alloc, this.tie);
+}
+
+/// v99: نشاندن پرداخت روی نزدیک‌ترین سررسید باز: ترتیب تاریخ سررسید، سپس تاریخ خرید/فروش پسته (قدیمی‌تر اول).
+/// اگر چند فاکتور با تاریخ سررسید و تاریخ پستهٔ یکسان باشند و پرداخت همه را نپوشاند ⇒ tie (انتخاب حسابدار).
+/// [first] = کلید فاکتورهایی که حسابدار به ترتیب جلو انداخته است. باقی‌مانده بیش از سررسیدها علی‌الحساب می‌ماند.
+DueAlloc dueAllocate(List<DueSlot> slots, int amt4, {List<String> first = const <String>[]}) {
+  int rank(DueSlot s) {
+    final int i = first.indexOf(s.docKey);
+    return i < 0 ? first.length : i;
+  }
+
+  final List<DueSlot> c = <DueSlot>[...slots]..sort((DueSlot a, DueSlot b) {
+      int x = a.date.compareTo(b.date);
+      if (x != 0) return x;
+      x = a.doc.date.compareTo(b.doc.date);
+      if (x != 0) return x;
+      x = rank(a).compareTo(rank(b));
+      if (x != 0) return x;
+      x = a.doc.id.compareTo(b.doc.id);
+      if (x != 0) return x;
+      return slots.indexOf(a).compareTo(slots.indexOf(b));
+    });
+  final Map<String, int> per = <String, int>{};
+  int left = amt4;
+  int g = 0;
+  while (g < c.length && left > 0) {
+    int e = g;
+    while (e < c.length && c[e].date == c[g].date && c[e].doc.date == c[g].doc.date) {
+      e++;
+    }
+    final List<DueSlot> grp = c.sublist(g, e);
+    int i = 0;
+    while (i < grp.length && left > 0 && first.contains(grp[i].docKey)) {
+      final int t = left < grp[i].open4 ? left : grp[i].open4;
+      per[grp[i].docKey] = (per[grp[i].docKey] ?? 0) + t;
+      left -= t;
+      i++;
+    }
+    final List<DueSlot> rest = grp.sublist(i);
+    final int restSum = rest.fold<int>(0, (int s, DueSlot x) => s + x.open4);
+    if (left > 0 && left < restSum && rest.map((DueSlot x) => x.docKey).toSet().length > 1) {
+      return DueAlloc(<(String, int)>[for (final MapEntry<String, int> m in per.entries) (m.key, m.value)], rest);
+    }
+    for (final DueSlot s in rest) {
+      if (left <= 0) break;
+      final int t = left < s.open4 ? left : s.open4;
+      per[s.docKey] = (per[s.docKey] ?? 0) + t;
+      left -= t;
+    }
+    g = e;
+  }
+  return DueAlloc(<(String, int)>[for (final MapEntry<String, int> m in per.entries) (m.key, m.value)], null);
+}
+
+/// v99: شرح پستهٔ هر فاکتور (کلید p<id>/s<id> ⇒ «پسته اکبری • کد ۱۲ • ۵۰۰ کیلو • خرید ۱۴۰۵/۰۹/۰۱»). بدون قیمت.
+Future<Map<String, String>> loadDocGoods(Iterable<String> keys, {DatabaseExecutor? db}) async {
+  final Map<String, String> out = <String, String>{};
+  final Set<int> pIds = <int>{}, sIds = <int>{};
+  for (final String k in keys) {
+    final int? id = k.length > 1 ? int.tryParse(k.substring(1)) : null;
+    if (id == null) continue;
+    if (k.startsWith('p')) pIds.add(id);
+    if (k.startsWith('s')) sIds.add(id);
+  }
+  if (pIds.isEmpty && sIds.isEmpty) return out;
+  final DatabaseExecutor d = db ?? await AppDb.I.db;
+  String kg(Object? v) => '${faNum(_n(v), dec: 1)} کیلو';
+  String jd(Object? v) {
+    try {
+      return jalaliDate('${v ?? ''}');
+    } catch (_) {
+      return '${v ?? ''}';
+    }
+  }
+  if (pIds.isNotEmpty) {
+    try {
+      for (final Map<String, Object?> r in await d.rawQuery(
+          'SELECT id, code, type_name, net_weight, date FROM purchases WHERE id IN (${pIds.join(',')})')) {
+        final String code = '${r['code'] ?? ''}';
+        out['p${r['id']}'] = <String>[
+          'پسته ${r['type_name'] ?? ''}'.trim(),
+          if (code.isNotEmpty) 'کد $code',
+          kg(r['net_weight']),
+          'خرید ${jd(r['date'])}',
+        ].join(' • ');
+      }
+    } catch (_) {}
+  }
+  if (sIds.isNotEmpty) {
+    try {
+      final Map<int, List<String>> types = <int, List<String>>{};
+      for (final Map<String, Object?> r in await d.rawQuery(
+          'SELECT si.sale_id AS sid, p.type_name AS tn, p.code AS code, SUM(si.weight) AS w FROM sale_items si '
+          'LEFT JOIN purchases p ON p.id = si.purchase_id WHERE si.sale_id IN (${sIds.join(',')}) '
+          'GROUP BY si.sale_id, si.purchase_id ORDER BY si.sale_id, si.purchase_id')) {
+        final String code = '${r['code'] ?? ''}';
+        (types[(r['sid'] as num).toInt()] ??= <String>[])
+            .add('${r['tn'] ?? 'پسته'}${code.isEmpty ? '' : ' (کد $code)'} ${kg(r['w'])}');
+      }
+      for (final Map<String, Object?> r
+          in await d.rawQuery('SELECT id, net_weight, date FROM sales WHERE id IN (${sIds.join(',')})')) {
+        final int id = (r['id'] as num).toInt();
+        out['s$id'] = <String>[
+          if ((types[id] ?? const <String>[]).isNotEmpty) 'پسته ${types[id]!.join('، ')}' else kg(r['net_weight']),
+          'فروش ${jd(r['date'])}',
+        ].join(' • ');
+      }
+    } catch (_) {}
   }
   return out;
 }

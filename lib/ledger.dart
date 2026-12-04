@@ -46,6 +46,7 @@ class DueItem {
   final bool batchReduced; // v98: بخشی از این سررسید با پرداخت واقعی پوشش داده شده
   final double? originalAmount; // v98: مبلغ برنامه‌ریزی‌شدهٔ سررسید (قبل از کسر پرداخت‌ها)
   final String? itemId; // v98: شناسهٔ سررسید در برنامهٔ فاکتور (doc_schedules)
+  final String? goods; // v99: شرح پستهٔ فاکتور (نوع، کد، وزن، تاریخ؛ بدون قیمت)
 
   /// v98: سررسید برنامهٔ فاکتور (نه ردیف روش قدیم) ⇒ «پرداخت شد» ندارد؛ پرداخت از شناسنامه/صراف روی آن می‌نشیند
   bool get isSchedule => table == 'doc_schedules';
@@ -71,6 +72,7 @@ class DueItem {
         batchReduced: batchReduced,
         originalAmount: originalAmount,
         itemId: itemId,
+        goods: goods,
       );
   DueItem({
     required this.table,
@@ -92,6 +94,7 @@ class DueItem {
     this.batchReduced = false,
     this.originalAmount,
     this.itemId,
+    this.goods,
   });
 }
 

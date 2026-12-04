@@ -75,6 +75,7 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
   String _kind = 'lump';
   List<SchedItem> _items = <SchedItem>[];
   bool _dirty = false;
+  String? _goods; // v99: شرح پستهٔ فاکتور
 
   bool get _isPurchase => widget.docType == 'purchase';
   bool get _canEdit => StaffPerms.I.can(_isPurchase ? 'payments.save' : 'receipts.save');
@@ -88,9 +89,15 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
   Future<void> _load() async {
     try {
       final DocSchedState? st = await loadSchedState(widget.docType, widget.docId);
+      final String key = '${widget.docType == 'sale' ? 's' : 'p'}${widget.docId}';
+      String? goods;
+      try {
+        goods = (await loadDocGoods(<String>[key]))[key]; // v99
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _st = st;
+        _goods = goods;
         _loading = false;
         _error = st == null ? 'فاکتور پیدا نشد' : null;
         if (st != null) {
@@ -206,7 +213,7 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
         final int open = items.fold<int>(0, (int s, SchedItemState i) => s + i.open4);
         final File f = await PdfService.buildTableReport(
             title: title,
-            subtitle: 'مبلغ فاکتور ${_amt(_doc.total4)} • نوع پرداخت: ${_kind == 'lump' ? 'یکجا' : 'مرحله‌ای'} • ماندهٔ سررسیدها ${_amt(open)}',
+            subtitle: '${(_goods ?? '').isEmpty ? '' : '$_goods\n'}مبلغ فاکتور ${_amt(_doc.total4)} •نوع پرداخت: ${_kind == 'lump' ? 'یکجا' : 'مرحله‌ای'} • ماندهٔ سررسیدها ${_amt(open)}',
             headers: _headers.reversed.toList(),
             rows: <List<String>>[for (final List<String> r in _rows()) r.reversed.toList()],
             filePrefix: 'doc_schedule',
@@ -240,6 +247,7 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
             padding: const EdgeInsets.all(12),
             child: Column(children: <Widget>[
               infoRow('طرف‌حساب', _doc.party),
+              if ((_goods ?? '').isNotEmpty) infoRow('پسته', _goods!),
               infoRow('مبلغ فاکتور', _amt(_doc.total4)),
               infoRow('جمع سررسیدها', _amt(sched4)),
               infoRow('ماندهٔ سررسیدها', _amt(open4)),
