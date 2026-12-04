@@ -70,6 +70,8 @@ import 'db_crypto.dart';
 import 'dues_screen.dart';
 import 'home_screen.dart';
 import 'inventory_screen.dart';
+import 'consignment_ui.dart' show ConsignmentsScreen; // v101: امانی در منوی کناری
+import 'crack_ui.dart' show CrackListScreen; // v101: گزارش‌های خط شکست در منوی کناری
 import 'license_gate_screen.dart';
 import 'live_query.dart';
 import 'notify_service.dart';
@@ -310,6 +312,28 @@ class _HomeShellState extends State<HomeShell> {
                     _push(context, MaterialPageRoute<void>(builder: (_) => const EntityListScreen(entity: 'crack_lines')));
                   },
                 ),
+              // v101: «گزارش‌های خط شکست» از بالای صفحهٔ انبار به اینجا (زیر «خطوط شکست») آمد؛ همان مجوز قبلی (مدیر کارگاه)
+              if (StaffPerms.I.can('workshop.manage'))
+                ListTile(
+                  contentPadding: const EdgeInsetsDirectional.only(start: 36, end: 16),
+                  leading: const Icon(Icons.factory_outlined),
+                  title: const Text('گزارش‌های خط شکست'),
+                  subtitle: const Text('ثبت گزارش روزانه و فهرست گزارش‌ها', style: TextStyle(fontSize: 11.5)),
+                  onTap: () {
+                    _closeMenu(context);
+                    _push(context, MaterialPageRoute<void>(builder: (_) => const CrackListScreen(pushed: true)));
+                  },
+                ),
+              // v101: «امانی» از بالای صفحهٔ انبار به منوی کناری آمد
+              ListTile(
+                leading: const Icon(Icons.swap_horiz),
+                title: const Text('امانی'),
+                subtitle: const Text('امانی دریافتی و ارسالی', style: TextStyle(fontSize: 11.5)),
+                onTap: () {
+                  _closeMenu(context);
+                  _push(context, MaterialPageRoute<void>(builder: (_) => const ConsignmentsScreen()));
+                },
+              ),
               const Divider(height: 1),
               if (StaffPerms.I.can('settings.manage'))
                 ListTile( // S35.T35.1

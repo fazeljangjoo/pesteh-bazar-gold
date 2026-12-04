@@ -88,6 +88,41 @@ class PdfService {
     return file;
   }
 
+  /// v101: جدول راست‌به‌چپ. pw.Table ستون‌ها را همیشه از چپ می‌چید (چاپ‌ها از چپ شروع می‌شد)؛ اینجا جدول در جهت LTR
+  /// ثابت و ستون‌ها وارونه چیده می‌شوند ⇒ ستون اول در سمت راست، مستقل از نسخهٔ بستهٔ pdf. متن هر خانه راست‌به‌چپ و راست‌چین.
+  static pw.Widget rtlTable(List<String> headers, List<List<String>> rows, {double headerSize = 9, double cellSize = 8.5}) {
+    final int n = headers.length;
+    pw.Widget cell(String t, {bool head = false}) => pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2.5),
+          alignment: pw.Alignment.centerRight,
+          color: head ? PdfColors.grey200 : null,
+          child: pw.Text(pdfText(t),
+              textDirection: pw.TextDirection.rtl,
+              textAlign: pw.TextAlign.right,
+              style: pw.TextStyle(fontSize: head ? headerSize : cellSize, fontWeight: head ? pw.FontWeight.bold : pw.FontWeight.normal)),
+        );
+    List<String> fit(List<String> r) => <String>[for (int i = 0; i < n; i++) i < r.length ? r[i] : ''];
+    return pw.Directionality(
+      textDirection: pw.TextDirection.ltr,
+      child: pw.Table(
+        border: pw.TableBorder.all(width: 0.4),
+        tableWidth: pw.TableWidth.max,
+        defaultColumnWidth: const pw.IntrinsicColumnWidth(flex: 1),
+        defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+        children: <pw.TableRow>[
+          pw.TableRow(repeat: true, children: <pw.Widget>[for (final String h in headers.reversed) cell(h, head: true)]),
+          for (final List<String> r in rows) pw.TableRow(children: <pw.Widget>[for (final String c in fit(r).reversed) cell(c)]),
+        ],
+      ),
+    );
+  }
+
+  /// v101: یک خط متن راست‌چین (سربرگ گزارش‌ها).
+  static pw.Widget rtlLine(String t, pw.TextStyle style) => pw.Container(
+        alignment: pw.Alignment.centerRight,
+        child: pw.Text(pdfText(t), textDirection: pw.TextDirection.rtl, textAlign: pw.TextAlign.right, style: style),
+      );
+
   static Future<void> share(File file) async {
     final bytes = await file.readAsBytes();
     if (Platform.isWindows) {
@@ -118,11 +153,11 @@ class PdfService {
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4.landscape,
         textDirection: pw.TextDirection.rtl,
-        header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          if (company.isNotEmpty) pw.Text(pdfText(company), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-          pw.Text(pdfText(title), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-          if (subtitle.isNotEmpty) pw.Text(pdfText(subtitle), style: const pw.TextStyle(fontSize: 9)),
-          pw.Text(pdfText('تاریخ تهیه گزارش: ${jalaliDateFromDt(now)}'), style: const pw.TextStyle(fontSize: 9)),
+        header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [ // v101: سربرگ راست‌چین
+          if (company.isNotEmpty) rtlLine(company, pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+          rtlLine(title, pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          if (subtitle.isNotEmpty) rtlLine(subtitle, const pw.TextStyle(fontSize: 9)),
+          rtlLine('تاریخ تهیه گزارش: ${jalaliDateFromDt(now)}', const pw.TextStyle(fontSize: 9)),
           pw.Divider(),
         ]),
         footer: (ctx) => pageNumbers
@@ -137,21 +172,13 @@ class PdfService {
               child: pw.Column(children: [for (final List<String> e in kv) _kv(e[0], e[1], bold: e.length > 2)]),
             ),
           if (rows.isEmpty)
-            pw.Text(pdfText('موردی یافت نشد'))
+            rtlLine('موردی یافت نشد', const pw.TextStyle(fontSize: 10))
           else
-            pw.Table.fromTextArray(
-              headers: headers.map(pdfText).toList(),
-              data: rows.map((r) => r.map(pdfText).toList()).toList(),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 8.5),
-              cellAlignment: pw.Alignment.centerRight,
-              headerAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(width: 0.4),
-            ),
+            rtlTable(headers, rows), // v101: ستون اول در سمت راست
           if (footnote.isNotEmpty)
             pw.Padding(
               padding: const pw.EdgeInsets.only(top: 10),
-              child: pw.Text(pdfText(footnote), style: const pw.TextStyle(fontSize: 9)),
+              child: rtlLine(footnote, const pw.TextStyle(fontSize: 9)),
             ),
           if (signatures.isNotEmpty)
             pw.Padding(
@@ -490,6 +517,7 @@ class PdfService {
     required String periodLabel,
     required List<List<String>> summary,
     required List<List<String>> tableRows,
+    bool landscape = false, // v101: گردش انبار ستون‌های زیادی دارد
   }) async {
     await _ensureFonts();
     final doc = pw.Document(theme: _theme());
@@ -497,30 +525,30 @@ class PdfService {
 
     doc.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
+        pageFormat: landscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
         textDirection: pw.TextDirection.rtl,
-        header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Text(pdfText(title), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-          pw.Text(pdfText(periodLabel), style: const pw.TextStyle(fontSize: 10)),
-          pw.Text(pdfText('تاریخ تهیه گزارش: ${jalaliDateFromDt(now)}'), style: const pw.TextStyle(fontSize: 9)),
+        // v101: سربرگ، خلاصه و جدول راست‌به‌چپ (قبلاً جدول از چپ شروع می‌شد)
+        header: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+          rtlLine(title, pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+          rtlLine(periodLabel, const pw.TextStyle(fontSize: 10)),
+          rtlLine('تاریخ تهیه گزارش: ${jalaliDateFromDt(now)}', const pw.TextStyle(fontSize: 9)),
           pw.Divider(),
         ]),
-        footer: (ctx) => _brandFooter(),
+        footer: (ctx) => pw.Column(children: [
+          _brandFooter(),
+          pw.Text(pdfText('صفحه ${ctx.pageNumber} از ${ctx.pagesCount}'), style: const pw.TextStyle(fontSize: 8)),
+        ]),
         build: (ctx) => [
-          for (final List<String> s in summary) _kv(s[0], s[1], bold: true),
+          if (summary.isNotEmpty)
+            pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.SizedBox(width: landscape ? 380 : 320, child: rtlTable(const <String>['شرح', 'مقدار'], summary, headerSize: 9, cellSize: 9)),
+            ),
           pw.SizedBox(height: 12),
           if (tableRows.length > 1)
-            pw.Table.fromTextArray(
-              headers: tableRows.first.map(pdfText).toList(),
-              data: tableRows.skip(1).map((r) => r.map(pdfText).toList()).toList(),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 8),
-              cellAlignment: pw.Alignment.centerRight,
-              headerAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(width: 0.4),
-            )
+            rtlTable(tableRows.first, tableRows.skip(1).toList(), headerSize: 8.5, cellSize: 8)
           else
-            pw.Text(pdfText('داده‌ای برای این گزارش یافت نشد')),
+            rtlLine('داده‌ای برای این گزارش یافت نشد', const pw.TextStyle(fontSize: 10)),
         ],
       ),
     );
