@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'utils.dart';
 import 'widgets.dart' show JalaliDateField;
@@ -46,6 +47,39 @@ class DocListFilter {
   DocListFilter all() => DocListFilter(newestFirst: newestFirst);
 
   DocListFilter withOrder(bool newest) => DocListFilter(newestFirst: newest, from: from, to: to);
+
+  // v102: ترتیب انتخابی هر فهرست (مثلاً 'purchases' / 'sales') بعد از بستن برنامه هم می‌ماند؛ بقیهٔ فیلترها ذخیره نمی‌شوند.
+  static String _orderKey(String list) => 'list_order_$list';
+
+  /// v102: ترتیب ذخیره‌شده؛ null = هنوز انتخاب نشده (پیش‌فرض = جدیدترین اول).
+  static Future<bool?> savedOrder(String list) async {
+    try {
+      return (await SharedPreferences.getInstance()).getBool(_orderKey(list));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveOrder(String list, bool newestFirst) async {
+    try {
+      await (await SharedPreferences.getInstance()).setBool(_orderKey(list), newestFirst);
+    } catch (_) {}
+  }
+
+  /// v102: یک انتخاب متنی دیگرِ ترتیب (مثلاً «هم‌گروه‌ها کنار هم») برای همان فهرست.
+  static Future<String?> savedPref(String list, String key) async {
+    try {
+      return (await SharedPreferences.getInstance()).getString('list_${key}_$list');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> savePref(String list, String key, String value) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString('list_${key}_$list', value);
+    } catch (_) {}
+  }
 
   DocListFilter withRange(DateTime? f, DateTime? t) => DocListFilter(newestFirst: newestFirst, from: f, to: t);
 

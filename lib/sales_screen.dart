@@ -7,6 +7,7 @@ import 'form_settings.dart' show FormSettingsLocal;
 import 'list_filter.dart';
 import 'live_query.dart';
 import 'license_service.dart';
+import 'perms.dart' show StaffPerms;
 import 'sale_form.dart';
 import 'utils.dart';
 
@@ -23,6 +24,15 @@ class _SalesScreenState extends State<SalesScreen> {
   String _query = '';
   // پیش‌فرض: سال پسته‌ای جاری (۱ مهر تا ۳۱ شهریور سال بعد)، جدیدترین اول
   DocListFilter _filter = DocListFilter.defaults();
+  static const String _kList = 'sales'; // v102: ترتیب انتخابی ذخیره می‌شود
+
+  @override
+  void initState() {
+    super.initState();
+    DocListFilter.savedOrder(_kList).then((bool? newest) {
+      if (newest != null && mounted) setState(() => _filter = _filter.withOrder(newest));
+    });
+  }
 
   /// کد پسته‌ی فروش (هر فروش فقط یک قلم دارد)
   static String _codeOf(Map<String, dynamic> sale) {
@@ -71,6 +81,7 @@ class _SalesScreenState extends State<SalesScreen> {
             final all = s.data!;
             if (all.isEmpty) return const Center(child: Text('هنوز فروشی ثبت نشده'));
             final q = _norm(_query);
+            final bool priced = StaffPerms.I.canPriceIn('sales'); // v102: کارمند بدون دسترسی قیمت، فی و مبلغ نمی‌بیند
             final list = _filter.apply(all.where((sale) => _matches(sale, q)).toList());
             return ListView.builder(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
@@ -91,7 +102,10 @@ class _SalesScreenState extends State<SalesScreen> {
                       const SizedBox(height: 8),
                       DocListFilterBar(
                         value: _filter,
-                        onChanged: (f) => setState(() => _filter = f),
+                        onChanged: (f) {
+                          if (f.newestFirst != _filter.newestFirst) DocListFilter.saveOrder(_kList, f.newestFirst); // v102
+                          setState(() => _filter = f);
+                        },
                         shown: list.length,
                         total: all.length,
                       ),
@@ -107,7 +121,7 @@ class _SalesScreenState extends State<SalesScreen> {
                 final id = sale['id'] as int;
                 final items = sale['items'] as List;
                 final net = (sale['net_weight'] as num).toDouble();
-                final price = (sale['price'] as num).toDouble();
+                final price = ((sale['price'] as num?) ?? 0).toDouble();
                 final revenue = net * price;
                 final total = (sale['total_weight'] as num).toDouble();
                 final tare = total - net < 0 ? 0.0 : total - net;
@@ -117,7 +131,7 @@ class _SalesScreenState extends State<SalesScreen> {
                     .map((it) => '${it['category_name']} - ${it['type_name']}')
                     .join(' + ');
                 final fx = LicenseService.I.isFx.value;
-                final usd = fx ? saleUsd(sale) : null;
+                final usd = fx && priced ? saleUsd(sale) : null;
                 final rate = (sale['usd_rate'] as num?)?.toDouble();
                 // v96: ردیف فشرده مثل فهرست خریدها (بارکد و جزئیات کامل در صفحهٔ همان فروش)
                 final String buyer = (sale['buyer'] ?? '').toString().trim();
@@ -127,24 +141,39 @@ class _SalesScreenState extends State<SalesScreen> {
                   if (tare > 0) 'وزن گونی‌ها ${faNum(tare)} کیلو',
                   if (sale['labor_cost'] != null) 'کارگر ${Fmt.money(sale['labor_cost'] as num)}',
                   if (sale['transport_cost'] != null) 'حمل ${Fmt.money(sale['transport_cost'] as num)}',
-                  if (fx && usd != null) 'به دلار ${faUsd(usd.revenue)}',
-                  if (fx && rate != null && usd == null) 'دلار روز ${faNum(rate, dec: 0)}',
+                  if (priced && fx && usd != null) 'به دلار ${faUsd(usd.revenue)}',
+                  if (priced && fx && rate != null && usd == null) 'دلار روز ${faNum(rate, dec: 0)}',
+                ];
+                // v102: ردیف فشرده — جزئیات پسته در همان خط خریدار؛ مبلغ‌ها و بقیه در یک خط زیر آن
+                final List<String> info = <String>[
+                  if (priced) 'فی ${Fmt.money(price)}',
+                  if (priced) 'مبلغ ${Fmt.money(revenue)}'
+                      '${docCcy ? ' [${faCcy('${sale['ccy']}', (sale['total_ccy'] as num?) ?? 0, dec: 2)} • نرخ ${faNum((sale['fx_rate'] as num?) ?? 0, dec: 0)}]' : ''}',
+                  ...extra,
                 ];
                 return Card(
+                  margin: const EdgeInsets.symmetric(vertical: 3),
                   child: ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: const EdgeInsetsDirectional.only(start: 10, end: 6),
+                    minLeadingWidth: 0,
                     onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SaleForm(editSaleId: id, locked: true, doc: sale))), // v91 p3: جزئیات = همان فرم فروش به حالت قفل
-                    leading: const CircleAvatar(child: Icon(Icons.sell_outlined)),
-                    title: Text.rich(TextSpan(children: <InlineSpan>[
-                      TextSpan(text: 'خریدار: ${buyer.isEmpty ? '—' : buyer}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      if (comp.isNotEmpty) TextSpan(text: '  •  $comp'),
-                    ])),
-                    subtitle: Text(
-                        'کد ${_codeOf(sale)}  •  ${jalaliDate(sale['date'] as String)}  •  ${faNum(net)} کیلو (خالص)\n'
-                        'فی ${Fmt.money(price)}  •  مبلغ ${Fmt.money(revenue)}'
-                        '${docCcy ? '  [${faCcy('${sale['ccy']}', (sale['total_ccy'] as num?) ?? 0, dec: 2)} • نرخ ${faNum((sale['fx_rate'] as num?) ?? 0, dec: 0)}]' : ''}'
-                        '${extra.isEmpty ? '' : '\n${extra.join('  •  ')}'}'),
-                    isThreeLine: true,
-                    trailing: const Icon(Icons.chevron_left), // کارها در پایین فرم جزئیات
+                    leading: const CircleAvatar(radius: 16, child: Icon(Icons.sell_outlined, size: 18)),
+                    title: Text.rich(
+                      TextSpan(children: <InlineSpan>[
+                        TextSpan(text: buyer.isEmpty ? '—' : buyer, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        TextSpan(
+                            text: '${comp.isEmpty ? '' : '  •  $comp'}  •  کد ${_codeOf(sale)}  •  ${jalaliDate(sale['date'] as String)}'
+                                '  •  ${faNum(net)} کیلو'),
+                      ]),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: info.isEmpty
+                        ? null
+                        : Text(info.join('  •  '), style: Theme.of(context).textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.chevron_left, size: 20), // کارها در پایین فرم جزئیات
                   ),
                 );
               },
