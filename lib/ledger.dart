@@ -9,6 +9,7 @@ import 'xch_calc.dart'; // v91 p5
 import 'settle_calc.dart'; // v92
 import 'settle_data.dart'; // v92
 import 'loan_calc.dart'; // v92 فاز ج
+import 'doc_schedule.dart' show loadScheduleDues; // v98
 
 /// یکسان‌سازی نام طرف حساب: «ي/ك» عربی، فاصله‌های اضافه
 String partyKey(String? name) {
@@ -42,7 +43,35 @@ class DueItem {
   final String ccy;
   final double? ccyAmount;
   final double? fxRate;
-  final bool batchReduced;
+  final bool batchReduced; // v98: بخشی از این سررسید با پرداخت واقعی پوشش داده شده
+  final double? originalAmount; // v98: مبلغ برنامه‌ریزی‌شدهٔ سررسید (قبل از کسر پرداخت‌ها)
+  final String? itemId; // v98: شناسهٔ سررسید در برنامهٔ فاکتور (doc_schedules)
+
+  /// v98: سررسید برنامهٔ فاکتور (نه ردیف روش قدیم) ⇒ «پرداخت شد» ندارد؛ پرداخت از شناسنامه/صراف روی آن می‌نشیند
+  bool get isSchedule => table == 'doc_schedules';
+
+  /// همان سررسید با مبلغ تازه (مبلغ ارزی هم به همان نسبت)
+  DueItem withAmount(double v) => DueItem(
+        table: table,
+        id: id,
+        receivable: receivable,
+        kind: kind,
+        party: party,
+        label: label,
+        ref: ref,
+        bank: bank,
+        amount: v,
+        date: date,
+        paid: paid,
+        docType: docType,
+        docId: docId,
+        ccy: ccy,
+        ccyAmount: ccyAmount == null || amount <= 0 ? ccyAmount : ccyAmount! * v / amount,
+        fxRate: fxRate,
+        batchReduced: batchReduced,
+        originalAmount: originalAmount,
+        itemId: itemId,
+      );
   DueItem({
     required this.table,
     required this.id,
@@ -61,6 +90,8 @@ class DueItem {
     this.ccyAmount,
     this.fxRate,
     this.batchReduced = false,
+    this.originalAmount,
+    this.itemId,
   });
 }
 
@@ -341,9 +372,16 @@ Future<void> updateLineWithCredit(
   }
 }
 
+/// v98: سررسیدهای باز = سررسیدهای برنامهٔ هر فاکتور منهای پرداخت‌های واقعی که به ترتیب تاریخ روی قدیمی‌ترین سررسید نشسته‌اند
+/// (فاکتور بدون برنامهٔ تازه ⇒ برنامه از ردیف‌های روش قدیم ساخته می‌شود) + سررسید قرض‌ها.
+/// [includePaid] فقط برای سررسید قرض‌ها معنا دارد؛ سررسید فاکتور «پرداخت‌شده» علامت نمی‌خورد.
 Future<List<DueItem>> loadDues({bool includePaid = false}) async {
-  final out = await _loadDuesRaw(includePaid: includePaid);
-  // برگشت‌ها: اعتبار برگشت هر طرف‌حساب (ارزش − بازپرداخت‌شده) از سررسیدهای پرداخت‌نشدهٔ همان طرف کم می‌شود (نزدیک‌ترین سررسید اول).
+  final out = <DueItem>[
+    ...await loadScheduleDues(),
+    for (final DueItem x in await _loadDuesRaw(includePaid: includePaid))
+      if (x.table == 'loan_dues') x,
+  ];
+  // برگشت‌ها: اعتبار برگشت هر طرف‌حساب (ارزش − بازپرداخت‌شده) از سررسیدهای همان طرف کم می‌شود (نزدیک‌ترین سررسید اول).
   final credits = await loadReturnCredits();
   if (credits.receivable.isNotEmpty || credits.payable.isNotEmpty) {
     final amounts = applyReturnCredit(
@@ -357,119 +395,13 @@ Future<List<DueItem>> loadDues({bool includePaid = false}) async {
       if (amounts[i] == x.amount) {
         adjusted.add(x);
       } else if (amounts[i] >= 0.5) {
-        adjusted.add(DueItem(
-          table: x.table,
-          id: x.id,
-          receivable: x.receivable,
-          kind: x.kind,
-          party: x.party,
-          label: x.label,
-          ref: x.ref,
-          bank: x.bank,
-          amount: amounts[i],
-          date: x.date,
-          paid: x.paid,
-          docType: x.docType,
-          docId: x.docId,
-          ccy: x.ccy,
-          ccyAmount: x.ccyAmount == null || x.amount <= 0
-              ? x.ccyAmount
-              : x.ccyAmount! * amounts[i] / x.amount,
-          fxRate: x.fxRate,
-        ));
+        adjusted.add(x.withAmount(amounts[i]));
       } // else: کاملاً با اعتبار برگشت پوشش داده شده ⇒ در سررسیدها نمی‌آید
     }
     out
       ..clear()
       ..addAll(adjusted);
   }
-
-  // پرداخت/وصول شناسنامه‌ای هر فاکتور، سررسیدهای باز همان فاکتور را از قدیمی‌ترین تاریخ کم می‌کند.
-  // خود شناسنامه منبع مبلغ واقعی است؛ سررسیدها فقط برنامهٔ زمانیِ مانده را نشان می‌دهند.
-  final StlState stl = await loadStlState();
-  final Map<String, int> usedByDoc = <String, int>{};
-  for (final MapEntry<String, StlDocRes> e in stl.match.docs.entries) {
-    final StlDoc? doc = stl.docs[e.key];
-    if (doc == null || doc.isLoan) continue;
-    final int used = e.value.by.fold<int>(0, (int n, StlBy b) => n + b.q4) +
-        e.value.cons.fold<int>(0, (int n, StlCons c) => n + c.q4);
-    if (used > 0) usedByDoc[e.key] = used;
-  }
-  for (final XchMove m in stl.xmoves) {
-    if (!m.isSettle || m.docId == null) continue;
-    final String key = stlDocKey(m.docType == 'sale' ? 'sale' : 'purchase', m.docId!);
-    usedByDoc[key] = (usedByDoc[key] ?? 0) + stlQ4(m.amountCcy);
-  }
-  if (usedByDoc.isNotEmpty) {
-    final Map<int, DueItem> reduced = <int, DueItem>{};
-    for (final MapEntry<String, int> entry in usedByDoc.entries) {
-      final StlDoc? doc = stl.docs[entry.key];
-      if (doc == null) continue;
-      final List<int> indices = <int>[
-        for (int i = 0; i < out.length; i++)
-          if (out[i].docType == doc.t && out[i].docId == doc.id) i,
-      ]..sort((int a, int b) {
-          final int byDate = out[a].date.compareTo(out[b].date);
-          if (byDate != 0) return byDate;
-          final int byTable = out[a].table.compareTo(out[b].table);
-          return byTable != 0 ? byTable : out[a].id.compareTo(out[b].id);
-        });
-      int left4 = entry.value;
-      for (final int i in indices) {
-        final DueItem x = out[i];
-        if (left4 <= 0) break;
-        final double dueDocAmount = doc.ccy == 'IRR'
-            ? x.amount * stlRialPerStored / doc.rate
-            : (x.ccy == doc.ccy && x.ccyAmount != null
-                ? x.ccyAmount!
-                : x.amount * stlRialPerStored / doc.rate);
-        final int due4 = stlQ4(dueDocAmount);
-        if (due4 <= 0) continue;
-        final int take4 = left4 < due4 ? left4 : due4;
-        left4 -= take4;
-        final double cutStored = (take4 / kQ) * doc.rate / stlRialPerStored;
-        final double remaining = (x.amount - cutStored).clamp(0, double.infinity);
-        if (remaining < 0.5) continue;
-        final double? remainingCcy = x.ccyAmount == null
-            ? null
-            : (x.ccyAmount! - (x.fxRate != null && x.fxRate! > 0
-                    ? (take4 / kQ) * doc.rate / x.fxRate!
-                    : take4 / kQ))
-                .clamp(0, double.infinity);
-        reduced[i] = DueItem(
-          table: x.table,
-          id: x.id,
-          receivable: x.receivable,
-          kind: x.kind,
-          party: x.party,
-          label: x.label,
-          ref: x.ref,
-          bank: x.bank,
-          amount: remaining,
-          date: x.date,
-          paid: x.paid,
-          docType: x.docType,
-          docId: x.docId,
-          ccy: x.ccy,
-          ccyAmount: remainingCcy,
-          fxRate: x.fxRate,
-          batchReduced: true,
-        );
-      }
-    }
-    final List<DueItem> adjusted = <DueItem>[];
-    for (int i = 0; i < out.length; i++) {
-      if (usedByDoc.containsKey(stlDocKey(out[i].docType ?? '', out[i].docId ?? 0))) {
-        if (reduced.containsKey(i)) adjusted.add(reduced[i]!);
-      } else {
-        adjusted.add(out[i]);
-      }
-    }
-    out
-      ..clear()
-      ..addAll(adjusted);
-  }
-
   out.sort((a, b) => a.date.compareTo(b.date));
   return out;
 }

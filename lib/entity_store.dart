@@ -336,12 +336,14 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
         'cust_paid',
         'paid_seller',
         'xch_paid_us',
-        'we_paid_xch'
+        'we_paid_xch',
+        'xch_adjust' // v98: برگشت ماندهٔ فهرست با نرخ جدید
       ], valueLabels: <String, String>{
         'cust_paid': 'مشتری به صراف پرداخت کرد',
         'paid_seller': 'صراف به فروشنده پرداخت کرد',
         'xch_paid_us': 'صراف به ما پرداخت کرد',
         'we_paid_xch': 'ما به صراف پرداخت کردیم',
+        'xch_adjust': 'برگشت ماندهٔ فهرست با نرخ جدید',
       }),
       EntityField('exchanger', 'صراف', 'string',
           required: true, max: 150, party: true),
@@ -452,6 +454,32 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
     permEdit: 'payments.save',
     permDelete: 'payments.save',
     listFields: <String>['title', 'date', 'agent'],
+  ),
+  // v98: برنامهٔ سررسید هر فاکتور (یکجا / مرحله‌ای) — فقط برنامهٔ زمانی؛ پرداخت واقعی از شناسنامه/صراف روی آن می‌نشیند
+  'doc_schedules': EntitySpec(
+    'doc_schedules',
+    'سررسید فاکتور',
+    <EntityField>[
+      EntityField('doc_type', 'نوع فاکتور', 'enum',
+          required: true,
+          values: <String>['purchase', 'sale'],
+          valueLabels: <String, String>{'purchase': 'خرید', 'sale': 'فروش'}),
+      EntityField('doc_id', 'شمارهٔ فاکتور', 'bigint', required: true, vmin: 1),
+      EntityField('party', 'طرف‌حساب', 'string', max: 150),
+      EntityField('ccy', 'ارز', 'string', max: 8),
+      EntityField('kind', 'نوع پرداخت', 'enum',
+          required: true,
+          values: <String>['lump', 'staged'],
+          valueLabels: <String, String>{'lump': 'یکجا', 'staged': 'مرحله‌ای'}),
+      EntityField('items', 'سررسیدها', 'json', required: true, max: 60000),
+      EntityField('note', 'توضیح', 'string', max: 500),
+    ],
+    search: <String>['party', 'note'],
+    orderCol: 'doc_id',
+    permCreate: 'payments.save',
+    permEdit: 'payments.save',
+    permDelete: 'payments.save',
+    listFields: <String>['party', 'doc_id', 'kind'],
   ),
   'doc_sequences': EntitySpec(
     'doc_sequences',

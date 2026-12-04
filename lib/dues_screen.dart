@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 
+import 'dart:io';
+
 import 'cheque_ui.dart';
+import 'doc_schedule_ui.dart' show openDocSchedule; // v98
 import 'live_query.dart';
 import 'ledger.dart';
 import 'notify_service.dart';
+import 'pdf_output.dart';
+import 'pdf_service.dart';
 import 'payment_batches_ui.dart';
 import 'utils.dart';
 import 'widgets.dart';
@@ -72,6 +77,35 @@ class _DuesScreenState extends State<DuesScreen> {
     await _cancelNotification(i);
   }
 
+  /// v98: چاپ فهرست سررسیدهای باز (راست‌چین)
+  Future<void> _print(List<DueItem> list) async {
+    final List<String> headers = <String>['تاریخ', 'نوع', 'طرف‌حساب', 'فاکتور', 'چک', 'مبلغ برنامه', 'مانده'];
+    final List<List<String>> rows = <List<String>>[
+      for (final DueItem i in list)
+        <String>[
+          jalaliDateFromDt(i.date),
+          '${i.receivable ? 'دریافتنی' : 'پرداختنی'} ${i.kind}',
+          i.party,
+          i.docId == null ? '' : '${i.docType == 'sale' ? 'فروش' : 'خرید'} #${i.docId}',
+          <String>[if ((i.ref ?? '').isNotEmpty) i.ref!, if ((i.bank ?? '').isNotEmpty) i.bank!].join(' '),
+          i.originalAmount == null ? '' : (i.ccy == 'IRR' ? Fmt.money(i.originalAmount!) : faCcy(i.ccy, i.originalAmount!, dec: 2)),
+          i.ccy != 'IRR' && i.ccyAmount != null ? faCcy(i.ccy, i.ccyAmount!, dec: 2) : Fmt.money(i.amount),
+        ],
+    ];
+    try {
+      final File f = await PdfService.buildTableReport(
+          title: 'سررسیدهای باز',
+          subtitle: jalaliDateFromDt(DateTime.now()),
+          headers: headers.reversed.toList(),
+          rows: <List<String>>[for (final List<String> r in rows) r.reversed.toList()],
+          filePrefix: 'dues',
+          pageNumbers: true);
+      if (mounted) await PdfOutput.show(context, f);
+    } catch (e) {
+      if (mounted) snack(context, 'چاپ ناموفق بود: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -85,7 +119,7 @@ class _DuesScreenState extends State<DuesScreen> {
                   builder: (_) => const ChequeListScreen())),
         ),
         IconButton(
-          tooltip: 'فهرست پرداخت و دریافت',
+          tooltip: 'فهرست پرداخت صراف',
           icon: const Icon(Icons.playlist_add_check),
           onPressed: () => Navigator.push(
               context,
@@ -155,6 +189,15 @@ class _DuesScreenState extends State<DuesScreen> {
                 showSelectedIcon: false,
                 onSelectionChanged: (s) => setState(() => _filter = s.first),
               ),
+              if (list.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    onPressed: () => _print(list),
+                    icon: const Icon(Icons.print_outlined, size: 18),
+                    label: const Text('چاپ فهرست سررسیدها'),
+                  ),
+                ),
               if (list.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
@@ -185,7 +228,11 @@ class _DuesScreenState extends State<DuesScreen> {
     final color = i.receivable ? Colors.green.shade800 : Colors.red.shade800;
     final extra = <String>[
       i.kind,
-      if (i.batchReduced) 'مانده پس از اجرای فهرست',
+      if (i.docId != null) '${i.docType == 'sale' ? 'فروش' : 'خرید'} #${i.docId}',
+      // v98: بخشی از سررسید با پرداخت واقعی پوشش داده شده
+      if (i.batchReduced && i.originalAmount != null)
+        'از ${i.ccy == 'IRR' ? Fmt.money(i.originalAmount!) : faCcy(i.ccy, i.originalAmount!, dec: 2)}',
+      if (i.ccy != 'IRR' && i.ccyAmount != null) faCcy(i.ccy, i.ccyAmount!, dec: 2),
       if ((i.bank ?? '').isNotEmpty) i.bank!,
       if ((i.ref ?? '').isNotEmpty) 'شماره ${i.ref}',
     ].join(' • ');
@@ -216,7 +263,11 @@ class _DuesScreenState extends State<DuesScreen> {
                         11)), // STAGE11.3: برچسب واحد از تنظیم نمایش (قبلاً ثابت «ریال»)
           ],
         ),
-        onTap: i.batchReduced ? null : () => _markDone(i),
+        // v98: سررسید فاکتور «پرداخت شد» ندارد ⇒ صفحهٔ سررسید همان فاکتور (پرداخت‌های نشسته و مانده)؛ قرض مثل قبل
+        onTap: i.isSchedule
+            ? () => openDocSchedule(context,
+                isPurchase: i.docType == 'purchase', docId: i.docId ?? 0)
+            : () => _markDone(i),
       ),
     );
   }

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'db.dart';
+import 'doc_schedule_ui.dart' show openDocSchedule; // v98
 import 'entity_store.dart';
 import 'fmt.dart' show Fmt;
 import 'fx_local.dart';
@@ -387,12 +388,13 @@ Future<void> showDocTrails(BuildContext context,
                   'ماندهٔ باز این فاکتور',
                   stlAmount(
                       st.docs[k]!.ccy, (st.match.docs[k]?.open4 ?? 0) / kQ)),
-            if (legacy != null)
+            // v98: سررسید = برنامهٔ تازهٔ فاکتور (یکجا/مرحله‌ای)، نه صفحهٔ قدیمی با تیک «پرداخت شد»
+            if (docId > 0)
               OutlinedButton.icon(
                 onPressed: () {
                   Navigator.pop(ctx);
-                  Navigator.push(context,
-                      MaterialPageRoute<void>(builder: (_) => legacy()));
+                  openDocSchedule(context,
+                      isPurchase: isPurchase, docId: docId);
                 },
                 icon: const Icon(Icons.event_note_outlined),
                 label: Text(
@@ -1673,6 +1675,7 @@ List<(String, String)> stageRows(
     final String what = switch (n.kind) {
       'xch_paid_us' => 'صراف «${n.exchanger}» به ما پرداخت کرد',
       'we_paid_xch' => 'ما به صراف «${n.exchanger}» پرداخت کردیم',
+      'xch_adjust' => 'ماندهٔ فهرست نزد «${n.exchanger}» با نرخ جدید برگشت', // v98
       _ => 'با مرحلهٔ شناسنامهٔ دیگری نزد «${n.exchanger}» بسته شد',
     };
     return <(String, String)>[

@@ -261,7 +261,8 @@ class ExchangerDetailScreen extends StatelessWidget {
     final String what = switch (m.kind) {
       'cust_paid' => '«${m.party}» ${xchAmount(m.ccy, m.amountCcy)} به صراف داد (فروش #${m.docId})',
       'paid_seller' => 'صراف ${xchAmount(m.ccy, m.amountCcy)} به «${m.party}» داد (خرید #${m.docId})',
-      'xch_paid_us' => 'صراف به ما داد: ${xchAmount(m.payCcy, m.payAmount)}${m.payCcy == m.ccy ? '' : ' بابت ${xchAmount(m.ccy, m.amountCcy)}'}',
+      'xch_adjust' => 'برگشت ماندهٔ فهرست (${xchAmount('IRR', m.payAmount)}) با نرخ ${faNum(m.payRate, dec: 0)} به‌جای ${faNum(m.docRate, dec: 0)}', // v98
+      'xch_paid_us' => 'صراف به ما داد:${xchAmount(m.payCcy, m.payAmount)}${m.payCcy == m.ccy ? '' : ' بابت ${xchAmount(m.ccy, m.amountCcy)}'}',
       _ => 'ما به صراف دادیم: ${xchAmount(m.payCcy, m.payAmount)}${m.payCcy == m.ccy ? '' : ' بابت ${xchAmount(m.ccy, m.amountCcy)}'}',
     };
     final String rate = m.isSettle
@@ -275,7 +276,7 @@ class ExchangerDetailScreen extends StatelessWidget {
             '${r.realized == 0 ? '' : '\n${r.realized > 0 ? 'سود' : 'زیان'} تفاوت نرخ: ${xchRial(r.realized.abs())}'}'
             '${(m.note ?? '').isEmpty ? '' : '\n${m.note}'}'),
         isThreeLine: true,
-        onTap: () => showXchMoveSheet(context, existing: m),
+        onTap: m.isAdjust ? null : () => showXchMoveSheet(context, existing: m), // v98: برگشت مانده فقط از صفحهٔ فهرست صراف
         trailing: IconButton(
           icon: const Icon(Icons.delete_outline),
           tooltip: 'حذف',
@@ -311,7 +312,8 @@ String xchMoveText(XchMove m) {
   return switch (m.kind) {
     'cust_paid' => '«${m.party}» ${xchAmount(m.ccy, m.amountCcy)} به صراف داد (فروش #${m.docId})',
     'paid_seller' => 'صراف ${xchAmount(m.ccy, m.amountCcy)} به «${m.party}» داد (خرید #${m.docId})',
-    'xch_paid_us' => 'صراف به ما داد: ${xchAmount(m.payCcy, m.payAmount)}${m.payCcy == m.ccy ? '' : ' بابت ${xchAmount(m.ccy, m.amountCcy)}'}',
+    'xch_adjust' => 'برگشت ماندهٔ فهرست (${xchAmount('IRR', m.payAmount)}) با نرخ ${faNum(m.payRate, dec: 0)} به‌جای ${faNum(m.docRate, dec: 0)}', // v98
+      'xch_paid_us' => 'صراف به ما داد:${xchAmount(m.payCcy, m.payAmount)}${m.payCcy == m.ccy ? '' : ' بابت ${xchAmount(m.ccy, m.amountCcy)}'}',
     _ => 'ما به صراف دادیم: ${xchAmount(m.payCcy, m.payAmount)}${m.payCcy == m.ccy ? '' : ' بابت ${xchAmount(m.ccy, m.amountCcy)}'}',
   };
 }

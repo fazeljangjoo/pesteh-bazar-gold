@@ -1,47 +1,152 @@
-// v97 — فهرست دستور پرداخت/دریافت؛ فقط settlements اجرای واقعی و اثر حسابداری دارد.
-import 'dart:io';
+// v98: فهرست پرداخت صراف — لیستی از «نام صاحب حساب، شماره حساب/شبا، مبلغ» که برای صراف فرستاده می‌شود.
+// هر ردیف به طرف‌حسابی وصل است که پول از حسابش کم می‌شود (ممکن است صاحب حساب کس دیگری باشد).
+// صدور فهرست هیچ اثر مالی ندارد. پس از واریز صراف، حسابدار هر ردیف را کامل یا جزئی «تأیید» می‌کند (= شناسنامهٔ پرداخت از طریق صراف،
+// FIFO روی قدیمی‌ترین فاکتور/سررسید طرف‌حساب). ماندهٔ پرداخت‌نشده با «برگشت مانده» بسته می‌شود: همان نرخ ⇒ بی‌اثر؛
+// نرخ دیگر ⇒ حرکت صراف xch_adjust (سود/زیان ارزی روی حساب صراف). بعد می‌توان همان مبلغ را با نرخ جدید در ردیف/فهرست تازه گذاشت.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'db.dart';
 import 'entity_store.dart';
 import 'excel_io.dart';
 import 'fmt.dart' show Fmt;
-import 'ledger.dart' show DueItem, loadDues;
+import 'fx_local.dart';
+import 'ledger.dart' show loadParties, PartyAccount, partyKey;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
-import 'settle_calc.dart' show StlDoc, stlDocKey, stlQ4;
-import 'settle_data.dart' show loadStlState;
-import 'settle_data.dart' show stlRialPerStored;
-import 'settle_ui.dart' show openSettlementForm, stlAmount;
-import 'utils.dart' show jalaliDateFromDt;
-import 'widgets.dart' show confirm, dateField, infoRow, snack, textField;
+import 'settle_calc.dart' show kQ, stlQ4, stlFmt4;
+import 'settle_data.dart' show saveSettlement, stlRialPerStored;
+import 'utils.dart' show jalaliDateFromDt, parseNum, faCcy, faNum;
+import 'widgets.dart' show confirm, dateField, infoRow, snack;
 
-List<Map<String, dynamic>> _asRows(Object? raw) {
-  if (raw is String) {
-    try {
-      raw = jsonDecode(raw);
-    } catch (_) {
-      return <Map<String, dynamic>>[];
-    }
-  }
-  if (raw is! List) return <Map<String, dynamic>>[];
-  return <Map<String, dynamic>>[
-    for (final Object? x in raw)
-      if (x is Map) Map<String, dynamic>.from(x)
-  ];
+const String _kEntity = 'payment_batches';
+
+double _d(Object? v) => v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
+String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+String _jd(Object? iso) {
+  final DateTime? d = DateTime.tryParse('${iso ?? ''}');
+  return d == null ? '' : jalaliDateFromDt(d);
 }
 
-double _d(Object? v) => v is num ? v.toDouble() : (double.tryParse('$v') ?? 0);
-String _iso(DateTime d) =>
-    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-String _fmtDate(Object? d) => d == null || '$d'.isEmpty
-    ? '—'
-    : jalaliDateFromDt(DateTime.tryParse('$d') ?? DateTime.now());
-String _uid() => EntityStore.newUid();
-bool get _canBatch =>
-    StaffPerms.I.canAny(const <String>['payments.save', 'receipts.save']);
+/// مبلغ با ارز (ریال ⇒ به واحد نمایش)
+String batchAmount(String ccy, num v) => ccy == 'IRR' ? Fmt.money(v, from: 'rial') : faCcy(ccy, v, dec: 2);
+
+/// ورودی مبلغ (ریال ⇒ کاربر به واحد نمایش می‌نویسد؛ خروجی ریال)
+double? _inAmount(String ccy, String text) {
+  if (ccy == 'IRR') {
+    final int? s = Fmt.parseMoney(text);
+    return s == null ? null : (s * stlRialPerStored).toDouble();
+  }
+  return parseNum(text);
+}
+
+String _outAmount(String ccy, double v) =>
+    ccy == 'IRR' ? Fmt.number(Fmt.toDisplay(v / stlRialPerStored)) : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString());
+
+bool get _canPay => StaffPerms.I.can('payments.save');
+
+List<Map<String, dynamic>> _lines(Object? raw) {
+  Object? v = raw;
+  if (v is String) {
+    try {
+      v = jsonDecode(v);
+    } catch (_) {
+      v = null;
+    }
+  }
+  return <Map<String, dynamic>>[if (v is List) for (final Object? x in v) if (x is Map) Map<String, dynamic>.from(x)];
+}
+
+/// فاصلهٔ ویرایشی (برای پیشنهاد نزدیک‌ترین نام‌ها)
+int _lev(String a, String b) {
+  if (a == b) return 0;
+  if (a.isEmpty) return b.length;
+  if (b.isEmpty) return a.length;
+  List<int> prev = List<int>.generate(b.length + 1, (int i) => i);
+  for (int i = 1; i <= a.length; i++) {
+    final List<int> cur = List<int>.filled(b.length + 1, 0)..[0] = i;
+    for (int j = 1; j <= b.length; j++) {
+      final int c = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      cur[j] = <int>[prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c].reduce((int x, int y) => x < y ? x : y);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/// نزدیک‌ترین نام‌های طرف‌حساب به متن تایپ‌شده (برابر، شروع، شامل، سپس کمترین غلط املایی)
+List<String> nearestNames(String query, List<String> names, {int max = 8}) {
+  final String q = partyKey(query);
+  if (q.isEmpty) return const <String>[];
+  final List<(int, String)> scored = <(int, String)>[];
+  for (final String n in names) {
+    final String k = partyKey(n);
+    if (k.isEmpty) continue;
+    int s;
+    if (k == q) {
+      s = 0;
+    } else if (k.startsWith(q)) {
+      s = 1;
+    } else if (k.contains(q)) {
+      s = 2;
+    } else {
+      int best = _lev(q, k);
+      for (final String w in k.split(' ')) {
+        final int d = _lev(q, w);
+        if (d < best) best = d;
+      }
+      final int limit = q.length <= 4 ? 1 : (q.length <= 8 ? 2 : 3);
+      if (best > limit) continue;
+      s = 3 + best;
+    }
+    scored.add((s, n));
+  }
+  scored.sort(((int, String) a, (int, String) b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.length.compareTo(b.$2.length));
+  return <String>[for (final (int, String) x in scored.take(max)) x.$2];
+}
+
+/// ردیف فهرست با اجرای آن (تأییدهای ثبت‌شده)
+class BatchLine {
+  final Map<String, dynamic> raw;
+  final int executed4; // جمع سهم بدهیِ تأییدشده (ده‌هزارم ارز بدهی)
+  BatchLine(this.raw, this.executed4);
+  String get uid => '${raw['line_uid']}';
+  String get party => '${raw['party'] ?? ''}';
+  String get holder => '${raw['holder'] ?? ''}';
+  String get account => '${raw['account'] ?? ''}';
+  String get payCcy => '${raw['pay_ccy'] ?? 'IRR'}';
+  String get fundCcy => '${raw['fund_ccy'] ?? 'IRR'}';
+  String get debtCcy => '${raw['debt_ccy'] ?? 'IRR'}';
+  double get payAmount => _d(raw['pay_amount']);
+  double get rate => fundCcy == 'IRR' ? 1 : _d(raw['rate']);
+  double get debtAmount => _d(raw['debt_amount']);
+  bool get closed => raw['closed'] == true;
+  double get closeRate => _d(raw['close_rate']);
+  int get debt4 => stlQ4(debtAmount);
+  double get frac => debt4 <= 0 ? 0 : (executed4 / debt4).clamp(0, 1).toDouble();
+  double get paidPay => payAmount * frac; // واریزشده (به ارز واریز)
+  double get leftPay => closed ? 0 : (payAmount - paidPay).clamp(0, double.infinity).toDouble();
+  double get unpaidPay => (payAmount - paidPay).clamp(0, double.infinity).toDouble(); // حتی بعد از بستن
+  bool get done => executed4 >= debt4 - 50;
+  String get status => done ? 'کامل' : (closed ? 'مانده برگشت شد' : (executed4 > 0 ? 'جزئی' : 'در انتظار'));
+  double fundOf(double pay) => payCcy == fundCcy ? pay : pay / rate;
+}
+
+/// تأییدهای ثبت‌شده (line_uid ⇒ ده‌هزارم بدهی) از شناسنامه‌های محلی (حتی همگام‌نشده)
+Future<Map<String, int>> _executedByLine() async {
+  final Map<String, int> out = <String, int>{};
+  try {
+    for (final Map<String, dynamic> s in await EntityStore.I.list('settlements')) {
+      final String? lu = s['batch_line_uid'] as String?;
+      if (lu == null || lu.isEmpty) continue;
+      out[lu] = (out[lu] ?? 0) + stlQ4(_d(s['amount_ccy']));
+    }
+  } catch (_) {}
+  return out;
+}
 
 class PaymentBatchesScreen extends StatefulWidget {
   const PaymentBatchesScreen({super.key});
@@ -51,8 +156,10 @@ class PaymentBatchesScreen extends StatefulWidget {
 
 class _PaymentBatchesScreenState extends State<PaymentBatchesScreen> {
   bool _loading = true;
-  bool _visible = false;
+  bool _visible = true;
+  String? _error;
   List<Map<String, dynamic>> _rows = <Map<String, dynamic>>[];
+  Map<String, int> _exec = <String, int>{};
 
   @override
   void initState() {
@@ -61,269 +168,207 @@ class _PaymentBatchesScreenState extends State<PaymentBatchesScreen> {
   }
 
   Future<void> _load() async {
-    final bool visible = await EntityStore.I.isVisible('payment_batches');
-    final List<Map<String, dynamic>> rows = visible
-        ? (await EntityStore.I.list('payment_batches'))
-            .where((Map<String, dynamic> r) => r['deleted'] != true)
-            .toList()
-        : <Map<String, dynamic>>[];
-    if (!mounted) return;
-    setState(() {
-      _visible = visible;
-      _rows = rows;
-      _loading = false;
-    });
+    try {
+      final bool visible = await EntityStore.I.isVisible(_kEntity);
+      final List<Map<String, dynamic>> rows = visible ? await EntityStore.I.list(_kEntity) : <Map<String, dynamic>>[];
+      final Map<String, int> exec = await _executedByLine();
+      if (!mounted) return;
+      setState(() {
+        _visible = visible;
+        _rows = rows;
+        _exec = exec;
+        _loading = false;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() {
+          _loading = false;
+          _error = '$e';
+        });
+    }
   }
 
-  Future<void> _create() async {
-    await Navigator.push<void>(
+  Future<void> _open(Map<String, dynamic>? b) async {
+    await Navigator.push(
         context,
         MaterialPageRoute<void>(
-            builder: (_) => const _CreatePaymentBatchScreen()));
-    if (mounted) await _load();
-  }
-
-  Future<void> _open(Map<String, dynamic> row) async {
-    await Navigator.push<void>(
-        context,
-        MaterialPageRoute<void>(
-            builder: (_) => _PaymentBatchDetailScreen(batch: row)));
-    if (mounted) await _load();
+            builder: (_) => b == null ? const PaymentBatchEditScreen() : PaymentBatchDetailScreen(batchUid: '${b['uid']}')));
+    await _load();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-            title: const Text('فهرست پرداخت و دریافت'),
-            actions: <Widget>[
-              IconButton(
-                  onPressed: _load,
-                  tooltip: 'بازخوانی',
-                  icon: const Icon(Icons.refresh))
-            ]),
-        floatingActionButton: _visible && _canBatch
-            ? FloatingActionButton.extended(
-                onPressed: _create,
-                icon: const Icon(Icons.playlist_add),
-                label: const Text('فهرست تازه'))
-            : null,
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : !_visible
-                ? const Center(
-                    child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                            'فهرست دستور پرداخت پس از به‌روزرسانی سرور و همگام‌سازی در دسترس است.',
-                            textAlign: TextAlign.center)))
-                : _rows.isEmpty
-                    ? const Center(
-                        child: Text('فهرست پرداخت یا دریافتی ثبت نشده است.'))
-                    : RefreshIndicator(
-                        onRefresh: _load,
-                        child: ListView(
-                            padding: const EdgeInsets.all(12),
-                            children: <Widget>[
-                              for (final Map<String, dynamic> r in _rows)
-                                Card(
-                                    child: ListTile(
-                                  leading: Icon(
-                                      r['dir'] == 'pay'
-                                          ? Icons.north_east
-                                          : Icons.south_west,
-                                      color: r['dir'] == 'pay'
-                                          ? Colors.red.shade700
-                                          : Colors.green.shade700),
-                                  title: Text(
-                                      '${r['title'] ?? 'فهرست'} • ${r['agent'] ?? (r['agent_kind'] == 'self' ? 'خودمان' : '')}'),
-                                  subtitle: Text(
-                                      '${_fmtDate(r['date'])} • ${r['state'] == 'sent' ? 'ارسال‌شده' : r['state'] == 'cancelled' ? 'لغوشده' : 'پیش‌نویس'} • ${_asRows(r['lines']).length} ردیف'),
-                                  trailing: const Icon(Icons.chevron_right),
-                                  onTap: () => _open(r),
-                                )),
-                            ])),
-      );
-}
-
-class _DueDraft {
-  final DueItem due;
-  final StlDoc doc;
-  final TextEditingController amount = TextEditingController();
-  final TextEditingController beneficiary = TextEditingController();
-  final TextEditingController accountNo = TextEditingController();
-  final TextEditingController accountOwner = TextEditingController();
-  final TextEditingController bank = TextEditingController();
-  bool selected = false;
-  _DueDraft(this.due, this.doc, double amount) {
-    this.amount.text = amount
-        .toStringAsFixed(4)
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('فهرست پرداخت صراف')),
+      floatingActionButton: _visible && _canPay
+          ? FloatingActionButton.extended(onPressed: () => _open(null), icon: const Icon(Icons.add), label: const Text('فهرست تازه'))
+          : null,
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Text('خطا: $_error'))
+              : !_visible
+                  ? const Center(
+                      child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('فهرست پرداخت صراف هنوز روی سرور فعال نشده است؛ پس از به‌روزرسانی سرور و همگام‌سازی در دسترس است.'),
+                    ))
+                  : _rows.isEmpty
+                      ? const Center(child: Text('هنوز فهرستی ساخته نشده است'))
+                      : ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: <Widget>[
+                          for (final Map<String, dynamic> b in _rows) _tile(b),
+                        ]),
+    );
   }
-  void dispose() {
-    amount.dispose();
-    beneficiary.dispose();
-    accountNo.dispose();
-    accountOwner.dispose();
-    bank.dispose();
+
+  Widget _tile(Map<String, dynamic> b) {
+    final List<BatchLine> ls = <BatchLine>[for (final Map<String, dynamic> l in _lines(b['lines'])) BatchLine(l, _exec['${l['line_uid']}'] ?? 0)];
+    final int done = ls.where((BatchLine l) => l.done || l.closed).length;
+    final Map<String, double> tot = <String, double>{};
+    for (final BatchLine l in ls) {
+      tot[l.payCcy] = (tot[l.payCcy] ?? 0) + l.payAmount;
+    }
+    final String state = switch ('${b['state']}') { 'sent' => 'ارسال‌شده', 'cancelled' => 'لغو‌شده', _ => 'پیش‌نویس' };
+    return Card(
+      child: ListTile(
+        title: Text('${(b['title'] ?? '') == '' ? 'فهرست' : b['title']} — ${_jd(b['date'])}'),
+        subtitle: Text('${b['agent_kind'] == 'xch' ? 'صراف «${b['agent']}»' : 'پرداخت خودمان'} • $state • ${faNum(ls.length)} ردیف، ${faNum(done)} بسته‌شده\n'
+            '${tot.entries.map((MapEntry<String, double> e) => batchAmount(e.key, e.value)).join(' + ')}'),
+        isThreeLine: true,
+        onTap: () => _open(b),
+      ),
+    );
   }
 }
 
-class _CreatePaymentBatchScreen extends StatefulWidget {
-  const _CreatePaymentBatchScreen();
+/// ساخت / ویرایش فهرست (ردیف‌های تأییدشده قفل‌اند و فقط مانده‌شان بسته می‌شود)
+class PaymentBatchEditScreen extends StatefulWidget {
+  final Map<String, dynamic>? batch;
+  const PaymentBatchEditScreen({super.key, this.batch});
   @override
-  State<_CreatePaymentBatchScreen> createState() =>
-      _CreatePaymentBatchScreenState();
+  State<PaymentBatchEditScreen> createState() => _PaymentBatchEditScreenState();
 }
 
-class _CreatePaymentBatchScreenState extends State<_CreatePaymentBatchScreen> {
-  bool _loading = true;
-  bool _saving = false;
-  String _dir = 'pay';
-  String _agentKind = 'xch';
-  DateTime _date = DateTime.now();
+class _PaymentBatchEditScreenState extends State<PaymentBatchEditScreen> {
   final TextEditingController _title = TextEditingController();
   final TextEditingController _agent = TextEditingController();
+  final TextEditingController _rate = TextEditingController();
   final TextEditingController _note = TextEditingController();
-  List<_DueDraft> _drafts = <_DueDraft>[];
-  final Map<String, int> _openByDoc = <String, int>{};
+  DateTime _date = DateTime.now();
+  String _agentKind = 'xch';
+  String _fundCcy = 'IRR';
+  List<String> _ccys = <String>['IRR'];
+  List<String> _names = <String>[];
+  List<String> _exchangers = <String>[];
+  List<Map<String, dynamic>> _ls = <Map<String, dynamic>>[];
+  Map<String, int> _exec = <String, int>{};
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final Map<String, dynamic>? b = widget.batch;
+    if (b != null) {
+      _title.text = '${b['title'] ?? ''}';
+      _agent.text = '${b['agent'] ?? ''}';
+      _note.text = '${b['note'] ?? ''}';
+      _date = DateTime.tryParse('${b['date']}') ?? DateTime.now();
+      _agentKind = b['agent_kind'] == 'self' ? 'self' : 'xch';
+      _ls = _lines(b['lines']);
+      if (_ls.isNotEmpty) {
+        _fundCcy = '${_ls.first['fund_ccy'] ?? 'IRR'}';
+        _rate.text = _fundCcy == 'IRR' ? '' : _outAmount('X', _d(_ls.first['rate']));
+      }
+    }
+    _init();
+  }
+
+  Future<void> _init() async {
+    final List<Map<String, dynamic>> cur = await FxLocal.loadCurrencies().catchError((Object _) => <Map<String, dynamic>>[]);
+    final List<PartyAccount> parties = await loadParties();
+    final List<String> names = await AppDb.I.partyNames().catchError((Object _) => <String>[]);
+    final Map<String, int> exec = await _executedByLine();
+    if (!mounted) return;
+    setState(() {
+      _ccys = <String>{
+        'IRR',
+        for (final Map<String, dynamic> c in cur)
+          if (c['is_base'] != true && c['active'] == true && '${c['code']}'.isNotEmpty) '${c['code']}',
+        _fundCcy,
+      }.toList();
+      _names = <String>{...names, for (final PartyAccount a in parties) if (a.key.isNotEmpty) a.key}.toList();
+      _exchangers = <String>[for (final PartyAccount a in parties) if (a.isExchanger && a.key.isNotEmpty) a.key];
+      _exec = exec;
+    });
   }
 
   @override
   void dispose() {
-    _title.dispose();
-    _agent.dispose();
-    _note.dispose();
-    for (final _DueDraft d in _drafts) {
-      d.dispose();
+    for (final TextEditingController c in <TextEditingController>[_title, _agent, _rate, _note]) {
+      c.dispose();
     }
     super.dispose();
   }
 
-  Future<void> _load() async {
-    final List<DueItem> due = await loadDues();
-    final state = await loadStlState();
-    _openByDoc
-      ..clear()
-      ..addEntries(state.docs.keys.map((String k) =>
-          MapEntry<String, int>(k, state.match.docs[k]?.open4 ?? 0)));
-    for (final _DueDraft d in _drafts) {
-      d.dispose();
-    }
-    final List<_DueDraft> next = <_DueDraft>[];
-    for (final DueItem i in due) {
-      if (i.docType == null ||
-          i.docId == null ||
-          i.ccy != 'IRR' && i.ccyAmount == null && (i.fxRate ?? 0) <= 0)
-        continue;
-      final StlDoc? doc = state.docs[stlDocKey(i.docType!, i.docId!)];
-      if (doc == null || doc.ccy != i.ccy) continue;
-      final int open4 = state.match.docs[doc.key]?.open4 ?? 0;
-      if (open4 <= 0) continue;
-      final double dueCcy = i.ccy == 'IRR'
-          ? i.amount * stlRialPerStored
-          : (i.ccyAmount ??
-              (i.amount * stlRialPerStored / (i.fxRate ?? doc.rate)));
-      final double capped = dueCcy < open4 / 10000 ? dueCcy : open4 / 10000;
-      if (capped <= 0) continue;
-      next.add(_DueDraft(i, doc, capped));
-    }
-    if (!mounted) {
-      for (final _DueDraft d in next) {
-        d.dispose();
-      }
+  bool _locked(Map<String, dynamic> l) => (_exec['${l['line_uid']}'] ?? 0) > 0;
+
+  Future<void> _editLine([int? i]) async {
+    if (i != null && _locked(_ls[i])) {
+      snack(context, 'این ردیف پرداخت تأییدشده دارد و تغییر نمی‌کند؛ مانده را از صفحهٔ فهرست ببندید.');
       return;
     }
+    final double listRate = _fundCcy == 'IRR' ? 1 : (parseNum(_rate.text) ?? 0);
+    final Map<String, dynamic>? res = await Navigator.push<Map<String, dynamic>>(
+        context,
+        MaterialPageRoute<Map<String, dynamic>>(
+            builder: (_) => _LineEditScreen(
+                line: i == null ? null : _ls[i], names: _names, ccys: _ccys, fundCcy: _fundCcy, listRate: listRate)));
+    if (res == null || !mounted) return;
     setState(() {
-      _drafts = next;
-      _loading = false;
+      if (i == null) {
+        _ls.add(res);
+      } else {
+        _ls[i] = res;
+      }
     });
   }
 
-  List<_DueDraft> get _eligible => _drafts
-      .where((_DueDraft d) => (d.due.receivable ? 'recv' : 'pay') == _dir)
-      .toList()
-    ..sort((_DueDraft a, _DueDraft b) => b.due.date.compareTo(a.due.date));
-
-  String? _validate() {
-    final List<_DueDraft> chosen =
-        _eligible.where((_DueDraft d) => d.selected).toList();
-    if (chosen.isEmpty) return 'حداقل یک سررسید را انتخاب کنید';
-    if (_agentKind != 'self' && _agent.text.trim().isEmpty)
-      return 'نام عامل اجرا را وارد کنید';
-    final Map<String, int> sums = <String, int>{};
-    for (final _DueDraft d in chosen) {
-      final double amount = double.tryParse(d.amount.text.trim()) ?? 0;
-      if (amount <= 0) return 'مبلغ هر ردیف باید بیشتر از صفر باشد';
-      final String key = d.doc.key;
-      sums[key] = (sums[key] ?? 0) + stlQ4(amount);
-    }
-    for (final MapEntry<String, int> e in sums.entries) {
-      final StlDoc doc =
-          _drafts.firstWhere((_DueDraft d) => d.doc.key == e.key).doc;
-      // guard local UI; authoritative validation repeats on server.
-      final int state = _openByDoc[doc.key] ?? 0;
-      if (e.value > state)
-        return 'جمع ردیف‌های فاکتور ${doc.label} از ماندهٔ باز بیشتر است';
-    }
-    return null;
-  }
-
   Future<void> _save() async {
-    final String? problem = _validate();
-    if (problem != null) {
-      snack(context, problem);
+    final String agent = _agent.text.trim();
+    if (_agentKind == 'xch' && agent.isEmpty) {
+      snack(context, 'نام صراف را وارد کنید');
       return;
     }
-    if (!await EntityStore.I.isVisible('payment_batches')) {
-      if (mounted)
-        snack(context,
-            'سرور از فهرست دستور پشتیبانی نمی‌کند؛ ابتدا سرور را به‌روز و همگام‌سازی کنید.');
+    if (_ls.isEmpty) {
+      snack(context, 'حداقل یک ردیف لازم است');
       return;
     }
-    final List<Map<String, dynamic>> lines = <Map<String, dynamic>>[
-      for (final _DueDraft d in _eligible.where((_DueDraft d) => d.selected))
-        <String, dynamic>{
-          'line_uid': _uid(),
-          'party': d.doc.party,
-          'doc_type': d.doc.t,
-          'doc_id': d.doc.id,
-          'due_table': d.due.table,
-          'due_id': d.due.id,
-          'due_date': _iso(d.due.date),
-          'ccy': d.doc.ccy,
-          'amount_ccy': double.parse(d.amount.text),
-          'beneficiary': d.beneficiary.text.trim(),
-          'account_no': d.accountNo.text.trim(),
-          'account_owner': d.accountOwner.text.trim(),
-          'bank': d.bank.text.trim(),
-        },
-    ];
+    for (final Map<String, dynamic> l in _ls) {
+      if (_agentKind == 'xch' && partyKey('${l['party']}') == partyKey(agent)) {
+        snack(context, 'صراف و طرف‌حساب ردیف «${l['holder']}» یکی‌اند');
+        return;
+      }
+    }
     setState(() => _saving = true);
     try {
-      await EntityStore.I.save('payment_batches', <String, dynamic>{
-        'title': _title.text.trim().isEmpty
-            ? (_dir == 'pay' ? 'فهرست پرداخت' : 'فهرست دریافت')
-            : _title.text.trim(),
-        'date': _iso(_date),
-        'dir': _dir,
-        'agent_kind': _agentKind,
-        'agent': _agent.text.trim(),
-        'state': 'draft',
-        'lines': lines,
-        'note': _note.text.trim(),
-      });
+      await EntityStore.I.save(
+          _kEntity,
+          <String, dynamic>{
+            'title': _title.text.trim(),
+            'date': _iso(_date),
+            'dir': 'pay',
+            'agent_kind': _agentKind,
+            'agent': _agentKind == 'xch' ? agent : null,
+            'state': widget.batch?['state'] ?? 'draft',
+            'lines': _ls,
+            'note': _note.text.trim(),
+          },
+          uid: widget.batch?['uid'] as String?);
       if (!mounted) return;
-      snack(context,
-          'فهرست دستور ذخیره شد؛ هنوز هیچ پرداختی در حساب‌ها ثبت نشده است.');
+      snack(context, 'فهرست در دستگاه ذخیره شد و برای سرور فرستاده می‌شود');
       Navigator.pop(context);
     } catch (e) {
-      if (mounted) snack(context, 'ذخیرهٔ فهرست ناموفق بود: $e');
+      if (mounted) snack(context, 'ذخیره ناموفق بود: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -331,147 +376,283 @@ class _CreatePaymentBatchScreenState extends State<_CreatePaymentBatchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading)
-      return Scaffold(
-          appBar: AppBar(title: const Text('فهرست تازه')),
-          body: const Center(child: CircularProgressIndicator()));
-    final List<_DueDraft> list = _eligible;
+    final Map<String, double> tot = <String, double>{};
+    for (final Map<String, dynamic> l in _ls) {
+      tot['${l['pay_ccy']}'] = (tot['${l['pay_ccy']}'] ?? 0) + _d(l['pay_amount']);
+    }
     return Scaffold(
-      appBar: AppBar(title: const Text('ساخت فهرست دستور')),
-      body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+      appBar: AppBar(title: Text(widget.batch == null ? 'فهرست پرداخت تازه' : 'ویرایش فهرست')),
+      floatingActionButton: FloatingActionButton.extended(onPressed: () => _editLine(), icon: const Icon(Icons.add), label: const Text('ردیف')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: <Widget>[
+        TextField(controller: _title, decoration: const InputDecoration(labelText: 'عنوان (اختیاری)', border: OutlineInputBorder())),
+        const SizedBox(height: 8),
+        dateField(context, 'تاریخ', _date, (DateTime d) => setState(() => _date = d)),
+        const SizedBox(height: 8),
         SegmentedButton<String>(
-            segments: const <ButtonSegment<String>>[
-              ButtonSegment<String>(value: 'pay', label: Text('پرداختی')),
-              ButtonSegment<String>(value: 'recv', label: Text('دریافتی')),
-            ],
-            selected: <String>{
-              _dir
+          segments: const <ButtonSegment<String>>[
+            ButtonSegment<String>(value: 'xch', label: Text('از طریق صراف')),
+            ButtonSegment<String>(value: 'self', label: Text('پرداخت خودمان')),
+          ],
+          selected: <String>{_agentKind},
+          showSelectedIcon: false,
+          onSelectionChanged: _exec.isNotEmpty && widget.batch != null && _ls.any(_locked)
+              ? null
+              : (Set<String> s) => setState(() => _agentKind = s.first),
+        ),
+        const SizedBox(height: 8),
+        if (_agentKind == 'xch')
+          Autocomplete<String>(
+            initialValue: TextEditingValue(text: _agent.text),
+            optionsBuilder: (TextEditingValue v) => nearestNames(v.text, _exchangers.isEmpty ? _names : _exchangers),
+            onSelected: (String v) => _agent.text = v,
+            fieldViewBuilder: (BuildContext c, TextEditingController t, FocusNode f, VoidCallback s) {
+              t.addListener(() => _agent.text = t.text);
+              return TextField(controller: t, focusNode: f, decoration: const InputDecoration(labelText: 'صراف', border: OutlineInputBorder()));
             },
-            onSelectionChanged: (Set<String> s) =>
-                setState(() => _dir = s.first),
-            showSelectedIcon: false),
-        const SizedBox(height: 10),
-        dateField(context, 'تاریخ فهرست', _date,
-            (DateTime d) => setState(() => _date = d)),
+          ),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-            value: _agentKind,
-            decoration: const InputDecoration(
-                labelText: 'چه کسی فهرست را اجرا می‌کند',
-                border: OutlineInputBorder()),
-            items: const <DropdownMenuItem<String>>[
-              DropdownMenuItem<String>(value: 'self', child: Text('خودمان')),
-              DropdownMenuItem<String>(value: 'party', child: Text('طرف‌حساب')),
-              DropdownMenuItem<String>(value: 'xch', child: Text('صراف')),
-            ],
-            onChanged: (String? v) => setState(() => _agentKind = v ?? 'self')),
-        if (_agentKind != 'self') ...<Widget>[
-          const SizedBox(height: 8),
-          textField(_agent, _agentKind == 'xch' ? 'نام صراف' : 'نام طرف اجرا')
-        ],
-        const SizedBox(height: 8),
-        textField(_title, 'عنوان فهرست (اختیاری)'),
+        Row(children: <Widget>[
+          Expanded(
+            child: DropdownButtonFormField<String>(
+              initialValue: _fundCcy,
+              decoration: const InputDecoration(labelText: 'ارز تأمین (نزد صراف)', border: OutlineInputBorder()),
+              items: <DropdownMenuItem<String>>[for (final String c in _ccys) DropdownMenuItem<String>(value: c, child: Text(c))],
+              onChanged: (String? v) => setState(() => _fundCcy = v ?? 'IRR'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (_fundCcy != 'IRR')
+            Expanded(
+              child: TextField(
+                controller: _rate,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: 'نرخ پیش‌فرض (ریال هر $_fundCcy)', border: const OutlineInputBorder()),
+              ),
+            ),
+        ]),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Text('نرخ هر ردیف جداگانه قابل تغییر است. صدور فهرست اثر مالی ندارد؛ فقط پرداخت تأییدشده از حساب طرف‌حساب و صراف کم می‌شود.',
+              style: TextStyle(fontSize: 12)),
+        ),
+        for (int i = 0; i < _ls.length; i++)
+          Card(
+            child: ListTile(
+              title: Text('${_ls[i]['holder']} — ${batchAmount('${_ls[i]['pay_ccy']}', _d(_ls[i]['pay_amount']))}'),
+              subtitle: Text('${_ls[i]['account']}\nاز حساب «${_ls[i]['party']}»'
+                  '${'${_ls[i]['fund_ccy']}' == 'IRR' ? '' : ' • نرخ ${faNum(_d(_ls[i]['rate']))}'}${_locked(_ls[i]) ? ' • تأییدشده (قفل)' : ''}'),
+              isThreeLine: true,
+              onTap: () => _editLine(i),
+              trailing: _locked(_ls[i])
+                  ? const Icon(Icons.lock_outline, size: 18)
+                  : IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => setState(() => _ls.removeAt(i))),
+            ),
+          ),
+        if (tot.isNotEmpty) infoRow('جمع فهرست', tot.entries.map((MapEntry<String, double> e) => batchAmount(e.key, e.value)).join(' + ')),
+        TextField(controller: _note, decoration: const InputDecoration(labelText: 'توضیح', border: OutlineInputBorder())),
         const SizedBox(height: 12),
-        Card(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            child: const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text(
-                    'ردیف‌ها بر اساس آخرین سررسید مرتب شده‌اند. دستور فقط فهرست است؛ پس از ثبت اجرای واقعی، مانده با شناسنامهٔ پرداخت/وصول کاهش می‌یابد.',
-                    textAlign: TextAlign.center))),
-        if (list.isEmpty)
-          const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('سررسید باز و متصل به فاکتور برای این جهت پیدا نشد.',
-                  textAlign: TextAlign.center)),
-        for (final _DueDraft d in list) _draftTile(context, d),
-        const SizedBox(height: 8),
-        textField(_note, 'توضیح فهرست'),
-        const SizedBox(height: 16),
         FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: const Icon(Icons.save_outlined),
-            label: Text(_saving ? 'در حال ذخیره…' : 'ذخیرهٔ فهرست')),
+          onPressed: _saving ? null : _save,
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('ذخیرهٔ فهرست'),
+        ),
       ]),
     );
   }
-
-  Widget _draftTile(BuildContext context, _DueDraft d) => Card(
-        child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: d.selected,
-                    onChanged: (bool? v) =>
-                        setState(() => d.selected = v == true),
-                    title: Text('${d.doc.party} • ${d.doc.label}'),
-                    subtitle: Text(
-                        '${d.due.kind} • سررسید ${_fmtDate(d.due.date)} • ماندهٔ فاکتور ${stlAmount(d.doc.ccy, (_openByDoc[d.doc.key] ?? 0) / 10000)}'),
-                    secondary: Text(d.doc.ccy),
-                  ),
-                  if (d.selected) ...<Widget>[
-                    TextField(
-                        controller: d.amount,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: InputDecoration(
-                            labelText: 'مبلغ دستور (${d.doc.ccy})',
-                            border: const OutlineInputBorder(),
-                            isDense: true),
-                        onChanged: (_) => setState(() {})),
-                    const SizedBox(height: 8),
-                    TextField(
-                        controller: d.beneficiary,
-                        decoration: const InputDecoration(
-                            labelText: 'ذی‌نفع (اختیاری)',
-                            border: OutlineInputBorder(),
-                            isDense: true)),
-                    const SizedBox(height: 8),
-                    TextField(
-                        controller: d.accountNo,
-                        decoration: const InputDecoration(
-                            labelText: 'شماره حساب مقصد/مبدأ (اختیاری)',
-                            border: OutlineInputBorder(),
-                            isDense: true)),
-                    const SizedBox(height: 8),
-                    TextField(
-                        controller: d.accountOwner,
-                        decoration: const InputDecoration(
-                            labelText: 'صاحب حساب (اختیاری)',
-                            border: OutlineInputBorder(),
-                            isDense: true)),
-                    const SizedBox(height: 8),
-                    TextField(
-                        controller: d.bank,
-                        decoration: const InputDecoration(
-                            labelText: 'بانک (اختیاری)',
-                            border: OutlineInputBorder(),
-                            isDense: true)),
-                  ],
-                ])),
-      );
 }
 
-class _PaymentBatchDetailScreen extends StatefulWidget {
-  const _PaymentBatchDetailScreen({required this.batch});
-  final Map<String, dynamic> batch;
+/// فرم یک ردیف: طرف‌حساب (با پیشنهاد نزدیک‌ترین نام)، صاحب حساب، شماره حساب/شبا، مبلغ، نرخ، و سهم کسر از بدهی
+class _LineEditScreen extends StatefulWidget {
+  final Map<String, dynamic>? line;
+  final List<String> names, ccys;
+  final String fundCcy;
+  final double listRate;
+  const _LineEditScreen({this.line, required this.names, required this.ccys, required this.fundCcy, required this.listRate});
   @override
-  State<_PaymentBatchDetailScreen> createState() =>
-      _PaymentBatchDetailScreenState();
+  State<_LineEditScreen> createState() => _LineEditScreenState();
 }
 
-class _PaymentBatchDetailScreenState extends State<_PaymentBatchDetailScreen> {
+class _LineEditScreenState extends State<_LineEditScreen> {
+  final TextEditingController _party = TextEditingController();
+  final TextEditingController _holder = TextEditingController();
+  final TextEditingController _account = TextEditingController();
+  final TextEditingController _amount = TextEditingController();
+  final TextEditingController _rate = TextEditingController();
+  final TextEditingController _debt = TextEditingController();
+  final TextEditingController _note = TextEditingController();
+  String _payCcy = 'IRR';
+  String _debtCcy = 'IRR';
+
+  String get _fund => widget.fundCcy;
+
+  @override
+  void initState() {
+    super.initState();
+    final Map<String, dynamic>? l = widget.line;
+    _party.text = '${l?['party'] ?? ''}';
+    _holder.text = '${l?['holder'] ?? ''}';
+    _account.text = '${l?['account'] ?? ''}';
+    _payCcy = '${l?['pay_ccy'] ?? 'IRR'}';
+    if (_payCcy != 'IRR' && _payCcy != _fund) _payCcy = 'IRR';
+    _debtCcy = '${l?['debt_ccy'] ?? 'IRR'}';
+    _amount.text = l == null ? '' : _outAmount(_payCcy, _d(l['pay_amount']));
+    final double r = l == null ? widget.listRate : _d(l['rate']);
+    _rate.text = _fund == 'IRR' || r <= 0 ? '' : _outAmount('X', r);
+    _debt.text = l == null ? '' : _outAmount(_debtCcy, _d(l['debt_amount']));
+    _note.text = '${l?['note'] ?? ''}';
+  }
+
+  @override
+  void dispose() {
+    for (final TextEditingController c in <TextEditingController>[_party, _holder, _account, _amount, _rate, _debt, _note]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double get _rateV => _fund == 'IRR' ? 1 : (parseNum(_rate.text) ?? 0);
+
+  /// سهم بدهی خودکار وقتی ارز بدهی ریال یا همان ارز تأمین است
+  double? get _autoDebt {
+    final double? pay = _inAmount(_payCcy, _amount.text);
+    if (pay == null || pay <= 0 || _rateV <= 0) return null;
+    final double fund = _payCcy == _fund ? pay : pay / _rateV;
+    if (_debtCcy == _fund) return fund;
+    if (_debtCcy == 'IRR') return fund * _rateV;
+    return null;
+  }
+
+  void _ok() {
+    final String party = _party.text.trim();
+    final String holder = _holder.text.trim();
+    final String account = _account.text.trim();
+    final double? pay = _inAmount(_payCcy, _amount.text);
+    if (party.isEmpty) return snack(context, 'طرف‌حسابی که از حسابش کم می‌شود را انتخاب کنید');
+    if (holder.isEmpty) return snack(context, 'نام و نام خانوادگی صاحب حساب را وارد کنید');
+    if (account.isEmpty) return snack(context, 'شماره حساب یا شبا را وارد کنید');
+    if (pay == null || pay <= 0) return snack(context, 'مبلغ واریز را وارد کنید');
+    if (_fund != 'IRR' && _rateV <= 0) return snack(context, 'نرخ ریالی $_fund را وارد کنید');
+    final double? debt = _autoDebt ?? _inAmount(_debtCcy, _debt.text);
+    if (debt == null || debt <= 0) return snack(context, 'سهم کسر از بدهی ($_debtCcy) را وارد کنید');
+    Navigator.pop(context, <String, dynamic>{
+      'line_uid': widget.line?['line_uid'] ?? EntityStore.newUid(),
+      'party': party,
+      'holder': holder,
+      'account': account,
+      'pay_ccy': _payCcy,
+      'pay_amount': double.parse(pay.toStringAsFixed(4)),
+      'fund_ccy': _fund,
+      'rate': _fund == 'IRR' ? 1 : _rateV,
+      'debt_ccy': _debtCcy,
+      'debt_amount': double.parse(debt.toStringAsFixed(4)),
+      'note': _note.text.trim(),
+      if (widget.line?['closed'] == true) ...<String, dynamic>{
+        'closed': true,
+        'close_date': widget.line!['close_date'],
+        'close_rate': widget.line!['close_rate'],
+        'close_move': widget.line!['close_move'],
+      },
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double? auto = _autoDebt;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.line == null ? 'ردیف تازه' : 'ویرایش ردیف')),
+      body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+        Autocomplete<String>(
+          initialValue: TextEditingValue(text: _party.text),
+          optionsBuilder: (TextEditingValue v) => nearestNames(v.text, widget.names),
+          onSelected: (String v) => setState(() => _party.text = v),
+          fieldViewBuilder: (BuildContext c, TextEditingController t, FocusNode f, VoidCallback s) {
+            t.addListener(() => _party.text = t.text);
+            return TextField(
+                controller: t,
+                focusNode: f,
+                decoration: const InputDecoration(
+                    labelText: 'طرف‌حسابی که از حسابش کم می‌شود',
+                    helperText: 'بنویسید؛ نزدیک‌ترین نام‌ها پیشنهاد می‌شود. در خروجی صراف نمی‌آید.',
+                    border: OutlineInputBorder()));
+          },
+        ),
+        const SizedBox(height: 12),
+        TextField(controller: _holder, decoration: const InputDecoration(labelText: 'نام و نام خانوادگی صاحب حساب', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(
+            controller: _account,
+            keyboardType: TextInputType.text,
+            textDirection: TextDirection.ltr,
+            decoration: const InputDecoration(labelText: 'شماره حساب / شبا / کارت', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        Row(children: <Widget>[
+          Expanded(
+            flex: 2,
+            child: TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(labelText: 'مبلغ واریز (${_payCcy == 'IRR' ? Fmt.unitLabel() : _payCcy})', border: const OutlineInputBorder()),
+            ),
+          ),
+          if (_fund != 'IRR') ...<Widget>[
+            const SizedBox(width: 8),
+            DropdownButton<String>(
+              value: _payCcy,
+              items: <DropdownMenuItem<String>>[
+                for (final String c in <String>['IRR', _fund]) DropdownMenuItem<String>(value: c, child: Text(c == 'IRR' ? 'ریالی' : c)),
+              ],
+              onChanged: (String? v) => setState(() => _payCcy = v ?? 'IRR'),
+            ),
+          ],
+        ]),
+        if (_fund != 'IRR') ...<Widget>[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _rate,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'نرخ این ردیف (ریال هر $_fund)', border: const OutlineInputBorder()),
+          ),
+        ],
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: widget.ccys.contains(_debtCcy) ? _debtCcy : 'IRR',
+          decoration: const InputDecoration(labelText: 'ارز بدهی طرف‌حساب (ارز فاکتورهایش)', border: OutlineInputBorder()),
+          items: <DropdownMenuItem<String>>[for (final String c in widget.ccys) DropdownMenuItem<String>(value: c, child: Text(c == 'IRR' ? 'ریال' : c))],
+          onChanged: (String? v) => setState(() => _debtCcy = v ?? 'IRR'),
+        ),
+        const SizedBox(height: 12),
+        if (auto != null)
+          infoRow('کسر از بدهی طرف‌حساب', batchAmount(_debtCcy, auto))
+        else
+          TextField(
+            controller: _debt,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: 'سهم کسر از بدهی ($_debtCcy، توافقی)', border: const OutlineInputBorder()),
+          ),
+        const SizedBox(height: 12),
+        TextField(controller: _note, decoration: const InputDecoration(labelText: 'توضیح', border: OutlineInputBorder())),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _ok, child: const Text('تأیید ردیف')),
+      ]),
+    );
+  }
+}
+
+/// جزئیات فهرست: وضعیت هر ردیف، تأیید پرداخت (کامل/جزئی)، برگشت مانده، خروجی صراف و گزارش کامل
+class PaymentBatchDetailScreen extends StatefulWidget {
+  final String batchUid;
+  const PaymentBatchDetailScreen({super.key, required this.batchUid});
+  @override
+  State<PaymentBatchDetailScreen> createState() => _PaymentBatchDetailScreenState();
+}
+
+class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
+  Map<String, dynamic>? _b;
+  List<BatchLine> _ls = <BatchLine>[];
   bool _loading = true;
   bool _busy = false;
-  List<Map<String, dynamic>> _lines = <Map<String, dynamic>>[];
-  Map<String, double> _executed = <String, double>{};
-  Map<String, StlDoc> _docs = <String, StlDoc>{};
-  bool get _canSeeAccounts => widget.batch['dir'] == 'pay'
-      ? StaffPerms.I.can('payments.save')
-      : StaffPerms.I.can('receipts.save');
 
   @override
   void initState() {
@@ -480,143 +661,241 @@ class _PaymentBatchDetailScreenState extends State<_PaymentBatchDetailScreen> {
   }
 
   Future<void> _load() async {
-    final List<Map<String, dynamic>> lines = _asRows(widget.batch['lines']);
-    final List<Map<String, dynamic>> settlements =
-        await EntityStore.I.list('settlements');
-    final Map<String, double> sums = <String, double>{};
-    for (final Map<String, dynamic> s in settlements) {
-      if (s['deleted'] == true) continue;
-      if (s['batch_uid'] == widget.batch['uid'] &&
-          (s['batch_line_uid'] ?? '').toString().isNotEmpty) {
-        final String id = '${s['batch_line_uid']}';
-        sums[id] = (sums[id] ?? 0) + _d(s['amount_ccy']);
+    try {
+      Map<String, dynamic>? b;
+      for (final Map<String, dynamic> r in await EntityStore.I.list(_kEntity)) {
+        if (r['uid'] == widget.batchUid) b = r;
+      }
+      final Map<String, int> exec = await _executedByLine();
+      if (!mounted) return;
+      setState(() {
+        _b = b;
+        _ls = b == null ? <BatchLine>[] : <BatchLine>[for (final Map<String, dynamic> l in _lines(b['lines'])) BatchLine(l, exec['${l['line_uid']}'] ?? 0)];
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        snack(context, 'خطا: $e');
       }
     }
-    final state = await loadStlState();
-    if (!mounted) return;
-    setState(() {
-      _lines = lines;
-      _executed = sums;
-      _docs = state.docs;
-      _loading = false;
-    });
   }
 
-  Future<void> _execute(Map<String, dynamic> line) async {
-    final String key =
-        stlDocKey('${line['doc_type']}', (line['doc_id'] as num).toInt());
-    final StlDoc? doc = _docs[key];
-    if (doc == null) {
-      snack(context, 'فاکتور در دسترس نیست؛ همگام‌سازی و مانده را بررسی کنید.');
-      return;
-    }
-    final double left =
-        _d(line['amount_ccy']) - (_executed['${line['line_uid']}'] ?? 0);
-    final int open4 = (await loadStlState()).match.docs[key]?.open4 ?? 0;
-    final int amount4 = stlQ4(left < open4 / 10000 ? left : open4 / 10000);
-    if (amount4 <= 0) {
-      snack(context, 'ماندهٔ قابل اجرا وجود ندارد');
-      return;
-    }
-    await openSettlementForm(context,
-        party: '${line['party']}',
-        dir: '${widget.batch['dir']}',
-        ccy: '${line['ccy']}',
-        doc: doc,
-        batchUid: '${widget.batch['uid']}',
-        batchLineUid: '${line['line_uid']}',
-        batchAmount4: amount4,
-        dueTable: '${line['due_table']}',
-        dueId: (line['due_id'] as num?)?.toInt());
-    if (mounted) await _load();
+  bool get _isXch => _b?['agent_kind'] == 'xch';
+  String get _agent => '${_b?['agent'] ?? ''}';
+  bool get _hasExec => _ls.any((BatchLine l) => l.executed4 > 0);
+  bool get _cancelled => _b?['state'] == 'cancelled';
+
+  Future<void> _saveBatch(Map<String, dynamic> changes) async {
+    await EntityStore.I.save(_kEntity, changes, uid: widget.batchUid, patch: true);
   }
 
-  Future<void> _setState(String state) async {
-    if (_busy) return;
+  /// تأیید پرداخت یک ردیف: مبلغ واقعاً واریزشده (به ارز واریز) ⇒ شناسنامهٔ پرداخت پیوندخورده (FIFO روی فاکتورها/سررسیدهای طرف‌حساب)
+  Future<void> _approve(BatchLine l) async {
+    final TextEditingController amt = TextEditingController(text: _outAmount(l.payCcy, l.leftPay));
+    DateTime date = DateTime.now();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext c) => StatefulBuilder(
+        builder: (BuildContext c, StateSetter ss) => AlertDialog(
+          title: Text('تأیید پرداخت به ${l.holder}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
+            infoRow('از حساب', l.party),
+            infoRow('ماندهٔ این ردیف', batchAmount(l.payCcy, l.leftPay)),
+            dateField(c, 'تاریخ واریز', date, (DateTime d) => ss(() => date = d)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: amt,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                  labelText: 'مبلغ واریزشده (${l.payCcy == 'IRR' ? Fmt.unitLabel() : l.payCcy})',
+                  helperText: 'اگر فقط بخشی واریز شده، همان مبلغ را بنویسید',
+                  border: const OutlineInputBorder()),
+            ),
+          ]),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('ثبت تأیید')),
+          ],
+        ),
+      ),
+    );
+    final double? x = ok == true ? _inAmount(l.payCcy, amt.text) : null;
+    amt.dispose();
+    if (ok != true || !mounted) return;
+    if (x == null || x <= 0) return snack(context, 'مبلغ را وارد کنید');
+    if (x > l.leftPay * 1.000001 + (l.payCcy == 'IRR' ? 10 : 0.005)) return snack(context, 'مبلغ از ماندهٔ ردیف بیشتر است');
+    final bool full = x >= l.leftPay - (l.payCcy == 'IRR' ? 10 : 0.005);
+    // سهم بدهی: آخرین تأیید ⇒ دقیقاً باقی‌ماندهٔ سهم (بدون خطای گرد کردن)
+    final int share4 = full ? l.debt4 - l.executed4 : stlQ4(l.debtAmount * x / l.payAmount);
+    if (share4 <= 0) return snack(context, 'این ردیف قبلاً کامل تأیید شده است');
+    final double share = share4 / kQ;
+    final double fund = l.debtCcy == l.fundCcy ? share : double.parse(l.fundOf(x).toStringAsFixed(4));
     setState(() => _busy = true);
     try {
-      await EntityStore.I.save('payment_batches',
-          <String, dynamic>{...widget.batch, 'state': state, 'lines': _lines},
-          uid: '${widget.batch['uid']}');
-      widget.batch['state'] = state;
-      if (mounted)
-        snack(
-            context,
-            state == 'sent'
-                ? 'فهرست به‌عنوان ارسال‌شده ثبت شد'
-                : 'فهرست لغو شد');
+      await saveSettlement(<String, dynamic>{
+        'date': _iso(date),
+        'dir': 'pay',
+        'party': l.party,
+        'ccy': l.debtCcy,
+        'amount_ccy': double.parse(stlFmt4(share4)),
+        'alloc_mode': 'fifo',
+        'legs': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'lid': EntityStore.newUid(),
+            'k': _isXch ? 'xch' : 'direct',
+            if (_isXch) 'exchanger': _agent,
+            'settle': double.parse(stlFmt4(share4)),
+            'ccy': l.fundCcy,
+            'amount': l.fundCcy == l.debtCcy ? share : fund,
+            'rate': l.rate,
+            'note': 'واریز به ${l.holder} (${l.account})',
+          },
+        ],
+        'batch_uid': widget.batchUid,
+        'batch_line_uid': l.uid,
+        'note': 'فهرست صراف ${_b?['title'] ?? ''} — ${l.holder}',
+      });
+      if (_b?['state'] == 'draft') await _saveBatch(<String, dynamic>{'state': 'sent'});
+      if (mounted) snack(context, 'پرداخت ${batchAmount(l.payCcy, x)} به ${l.holder} تأیید شد');
+      await _load();
     } catch (e) {
-      if (mounted) snack(context, 'ذخیرهٔ وضعیت ناموفق بود: $e');
+      if (mounted) snack(context, 'ثبت ناموفق بود: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _delete() async {
-    if (_executed.values.any((double x) => x > 0)) {
-      snack(context, 'فهرستی که اجرای واقعی دارد حذف نمی‌شود.');
-      return;
-    }
-    if (!await confirm(context, 'فهرست حذف شود؟') || !mounted) return;
+  /// بستن ماندهٔ پرداخت‌نشده: با همان نرخ ⇒ بی‌اثر؛ نرخ دیگر ⇒ حرکت صراف «برگشت مانده با نرخ جدید» (سود/زیان ارزی)
+  Future<void> _close(BatchLine l) async {
+    final bool fx = _isXch && l.fundCcy != 'IRR' && l.payCcy == 'IRR';
+    final TextEditingController rate = TextEditingController(text: _outAmount('X', l.rate));
+    DateTime date = DateTime.now();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext c) => StatefulBuilder(
+        builder: (BuildContext c, StateSetter ss) => AlertDialog(
+          title: const Text('برگشت ماندهٔ پرداخت‌نشده'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+            infoRow('ماندهٔ پرداخت‌نشده', batchAmount(l.payCcy, l.leftPay)),
+            if (fx) infoRow('نرخ فهرست', faNum(l.rate)),
+            dateField(c, 'تاریخ برگشت', date, (DateTime d) => ss(() => date = d)),
+            if (fx) ...<Widget>[
+              const SizedBox(height: 8),
+              TextField(
+                controller: rate,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: 'نرخ برگشت (ریال هر ${l.fundCcy})', border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 6),
+              const Text('با همان نرخ فهرست اثری ثبت نمی‌شود. با نرخ دیگر، تفاوت به‌صورت سود/زیان ارزی روی حساب صراف ثبت می‌شود.',
+                  style: TextStyle(fontSize: 12)),
+            ] else
+              const Text('مانده نزد صراف/ما می‌ماند و این ردیف دیگر تأیید نمی‌شود. برای پرداخت دوباره ردیف تازه بسازید.', style: TextStyle(fontSize: 12)),
+          ]),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('بستن مانده')),
+          ],
+        ),
+      ),
+    );
+    final double r2 = fx ? (parseNum(rate.text) ?? 0) : l.rate;
+    rate.dispose();
+    if (ok != true || !mounted) return;
+    if (r2 <= 0) return snack(context, 'نرخ برگشت را وارد کنید');
+    setState(() => _busy = true);
     try {
-      await EntityStore.I.delete('payment_batches', '${widget.batch['uid']}');
-      if (mounted) Navigator.pop(context);
+      String moveUid = '';
+      if (fx && (r2 - l.rate).abs() > 0.000001) {
+        moveUid = EntityStore.newUid();
+        await EntityStore.I.save(
+            'xch_moves',
+            <String, dynamic>{
+              'date': _iso(date),
+              'kind': 'xch_adjust',
+              'exchanger': _agent,
+              'ccy': l.fundCcy,
+              'amount_ccy': double.parse((l.unpaidPay / l.rate).toStringAsFixed(4)),
+              'pay_ccy': 'IRR',
+              'pay_amount': double.parse(l.unpaidPay.toStringAsFixed(4)),
+              'doc_rate': l.rate,
+              'pay_rate': r2,
+              'note': 'برگشت ماندهٔ فهرست ${_b?['title'] ?? ''} — ${l.holder}',
+            },
+            uid: moveUid);
+      }
+      final List<Map<String, dynamic>> lines = <Map<String, dynamic>>[
+        for (final BatchLine x in _ls)
+          x.uid == l.uid
+              ? <String, dynamic>{...x.raw, 'closed': true, 'close_date': _iso(date), 'close_rate': r2, 'close_move': moveUid}
+              : x.raw,
+      ];
+      await _saveBatch(<String, dynamic>{'lines': lines});
+      if (mounted) snack(context, moveUid.isEmpty ? 'ماندهٔ ردیف بسته شد' : 'مانده با نرخ ${faNum(r2)} برگشت خورد و سود/زیان ارزی ثبت شد');
+      await _load();
     } catch (e) {
-      if (mounted) snack(context, 'حذف فهرست ناموفق بود: $e');
+      if (mounted) snack(context, 'ثبت ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _export({required bool excel}) async {
-    final bool showAcct = _canSeeAccounts;
-    final List<String> headers = <String>[
-      'طرف‌حساب اصلی',
-      'فاکتور',
-      'سررسید',
-      'ارز',
-      'ذی‌نفع',
-      if (showAcct) 'شماره حساب',
-      if (showAcct) 'صاحب حساب',
-      'مبلغ دستور',
-      'اجراشده',
-      'مانده',
-      'وضعیت'
-    ];
+  /// خروجی برای صراف: فقط نام صاحب حساب، شماره حساب/شبا و مبلغ (ردیف‌های باز)
+  Future<void> _exportForExchanger(bool excel) async {
+    final List<BatchLine> open = <BatchLine>[for (final BatchLine l in _ls) if (l.leftPay > 0) l];
+    final List<String> headers = <String>['ردیف', 'نام و نام خانوادگی صاحب حساب', 'شماره حساب / شبا', 'مبلغ'];
     final List<List<String>> rows = <List<String>>[
-      for (final Map<String, dynamic> l in _lines)
+      for (int i = 0; i < open.length; i++)
+        <String>['${i + 1}', open[i].holder, open[i].account, batchAmount(open[i].payCcy, open[i].leftPay)],
+    ];
+    final Map<String, double> tot = <String, double>{};
+    for (final BatchLine l in open) {
+      tot[l.payCcy] = (tot[l.payCcy] ?? 0) + l.leftPay;
+    }
+    await _export(excel, 'لیست واریز${_isXch ? ' — صرافی $_agent' : ''}',
+        'تاریخ ${_jd(_b?['date'])} • جمع ${tot.entries.map((MapEntry<String, double> e) => batchAmount(e.key, e.value)).join(' + ')}',
+        headers, rows, 'xch_list');
+  }
+
+  /// گزارش کامل داخلی: طرف‌حساب، نرخ، تأییدشده، مانده و وضعیت
+  Future<void> _exportFull(bool excel) async {
+    final List<String> headers = <String>[
+      'ردیف', 'صاحب حساب', 'شماره حساب', 'از حساب طرف‌حساب', 'مبلغ', 'نرخ', 'کسر از بدهی', 'واریزشده', 'مانده', 'وضعیت', 'نرخ برگشت'];
+    final List<List<String>> rows = <List<String>>[
+      for (int i = 0; i < _ls.length; i++)
         <String>[
-          '${l['party']}',
-          '${l['doc_type'] == 'purchase' ? 'خرید' : 'فروش'} #${l['doc_id']}',
-          _fmtDate(l['due_date']),
-          '${l['ccy']}',
-          '${l['beneficiary'] ?? ''}',
-          if (showAcct) '${l['account_no'] ?? ''}',
-          if (showAcct) '${l['account_owner'] ?? ''}',
-          '${l['amount_ccy']}',
-          '${_executed['${l['line_uid']}'] ?? 0}',
-          '${(_d(l['amount_ccy']) - (_executed['${l['line_uid']}'] ?? 0)).clamp(0, double.infinity)}',
-          _lineStatus(l),
+          '${i + 1}',
+          _ls[i].holder,
+          _ls[i].account,
+          _ls[i].party,
+          batchAmount(_ls[i].payCcy, _ls[i].payAmount),
+          _ls[i].fundCcy == 'IRR' ? '' : faNum(_ls[i].rate),
+          batchAmount(_ls[i].debtCcy, _ls[i].debtAmount),
+          batchAmount(_ls[i].payCcy, _ls[i].paidPay),
+          batchAmount(_ls[i].payCcy, _ls[i].leftPay),
+          _ls[i].status,
+          _ls[i].closed && _ls[i].fundCcy != 'IRR' ? faNum(_ls[i].closeRate) : '',
         ],
     ];
-    final String title =
-        '${widget.batch['title'] ?? 'فهرست'} — ${_fmtDate(widget.batch['date'])}';
+    await _export(excel, 'گزارش فهرست ${_b?['title'] ?? ''}', '${_isXch ? 'صراف «$_agent»' : 'پرداخت خودمان'} • ${_jd(_b?['date'])}', headers, rows,
+        'payment_batch');
+  }
+
+  Future<void> _export(bool excel, String title, String subtitle, List<String> headers, List<List<String>> rows, String prefix) async {
     try {
       if (excel) {
-        final File f = await ExcelIo.exportSheets(<({
-          String name,
-          List<List<String>> rows
-        })>[
-          (name: 'دستور و اجرا', rows: <List<String>>[headers, ...rows]),
-        ], filePrefix: 'payment_batch');
+        final File f = await ExcelIo.exportSheets(<({String name, List<List<String>> rows})>[
+          (name: 'فهرست', rows: <List<String>>[headers, ...rows]),
+        ], filePrefix: prefix);
         if (mounted) await ExcelIo.saveOrShare(context, f);
       } else {
         final File f = await PdfService.buildTableReport(
             title: title,
-            subtitle: 'عامل اجرا: ${widget.batch['agent'] ?? 'خودمان'}',
+            subtitle: subtitle,
             headers: headers.reversed.toList(),
-            rows: <List<String>>[
-              for (final List<String> r in rows) r.reversed.toList()
-            ],
-            filePrefix: 'payment_batch',
+            rows: <List<String>>[for (final List<String> r in rows) r.reversed.toList()],
+            filePrefix: prefix,
             pageNumbers: true);
         if (mounted) await PdfOutput.show(context, f);
       }
@@ -625,109 +904,92 @@ class _PaymentBatchDetailScreenState extends State<_PaymentBatchDetailScreen> {
     }
   }
 
-  String _lineStatus(Map<String, dynamic> l) {
-    final double used = _executed['${l['line_uid']}'] ?? 0;
-    if (used <= 0) return 'در انتظار اجرا';
-    return used + 0.00005 >= _d(l['amount_ccy']) ? 'کامل' : 'ناقص';
+  Future<void> _menu(String v) async {
+    switch (v) {
+      case 'xpdf':
+        return _exportForExchanger(false);
+      case 'xxls':
+        return _exportForExchanger(true);
+      case 'fpdf':
+        return _exportFull(false);
+      case 'fxls':
+        return _exportFull(true);
+      case 'edit':
+        await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PaymentBatchEditScreen(batch: _b)));
+        return _load();
+      case 'sent':
+        await _saveBatch(<String, dynamic>{'state': 'sent'});
+        return _load();
+      case 'cancel':
+        if (!await confirm(context, 'این فهرست لغو شود؟ (فقط فهرستی که پرداخت تأییدشده ندارد لغو می‌شود)')) return;
+        await _saveBatch(<String, dynamic>{'state': 'cancelled'});
+        return _load();
+      case 'delete':
+        if (!await confirm(context, 'این فهرست حذف شود؟')) return;
+        await EntityStore.I.delete(_kEntity, widget.batchUid);
+        if (mounted) Navigator.pop(context);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading)
-      return Scaffold(
-          appBar: AppBar(title: const Text('جزئیات فهرست')),
-          body: const Center(child: CircularProgressIndicator()));
-    final bool cancelled = widget.batch['state'] == 'cancelled';
-    final bool hasExecution = _executed.values.any((double x) => x > 0);
+    if (_loading) return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
+    if (_b == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('فهرست پیدا نشد')));
     return Scaffold(
-        appBar: AppBar(
-            title: Text('${widget.batch['title'] ?? 'فهرست دستور'}'),
-            actions: <Widget>[
-              IconButton(
-                  tooltip: 'PDF',
-                  onPressed: () => _export(excel: false),
-                  icon: const Icon(Icons.print_outlined)),
-              IconButton(
-                  tooltip: 'Excel',
-                  onPressed: () => _export(excel: true),
-                  icon: const Icon(Icons.table_view_outlined)),
-              if (!hasExecution && !cancelled)
-                IconButton(
-                    tooltip: 'حذف فهرست',
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline)),
-            ]),
-        body: RefreshIndicator(
-            onRefresh: _load,
-            child:
-                ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-              Card(
-                  child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(children: <Widget>[
-                        infoRow('جهت',
-                            widget.batch['dir'] == 'pay' ? 'پرداخت' : 'دریافت'),
-                        infoRow('عامل اجرا',
-                            '${widget.batch['agent'] ?? 'خودمان'}'),
-                        infoRow('تاریخ', _fmtDate(widget.batch['date'])),
-                        infoRow(
-                            'وضعیت فهرست',
-                            cancelled
-                                ? 'لغوشده'
-                                : widget.batch['state'] == 'sent'
-                                    ? 'ارسال‌شده'
-                                    : 'پیش‌نویس'),
-                        if ((widget.batch['note'] ?? '').toString().isNotEmpty)
-                          infoRow('توضیح', '${widget.batch['note']}'),
-                      ]))),
-              if (widget.batch['state'] == 'draft' && !cancelled)
-                FilledButton.tonal(
-                    onPressed: _busy ? null : () => _setState('sent'),
-                    child: const Text('ثبت ارسال فهرست')),
-              if (!hasExecution && !cancelled)
-                TextButton(
-                    onPressed: _busy ? null : () => _setState('cancelled'),
-                    child: const Text('لغو فهرست')),
-              for (final Map<String, dynamic> l in _lines)
-                _lineCard(l, cancelled),
-            ])));
+      appBar: AppBar(title: Text('${(_b!['title'] ?? '') == '' ? 'فهرست' : _b!['title']} — ${_jd(_b!['date'])}'), actions: <Widget>[
+        PopupMenuButton<String>(
+          onSelected: _menu,
+          itemBuilder: (_) => <PopupMenuEntry<String>>[
+            const PopupMenuItem<String>(value: 'xpdf', child: Text('لیست برای صراف (PDF)')),
+            const PopupMenuItem<String>(value: 'xxls', child: Text('لیست برای صراف (Excel)')),
+            const PopupMenuItem<String>(value: 'fpdf', child: Text('گزارش کامل (PDF)')),
+            const PopupMenuItem<String>(value: 'fxls', child: Text('گزارش کامل (Excel)')),
+            if (_canPay && !_cancelled) const PopupMenuItem<String>(value: 'edit', child: Text('ویرایش / افزودن ردیف')),
+            if (_canPay && _b!['state'] == 'draft') const PopupMenuItem<String>(value: 'sent', child: Text('ارسال‌شده برای صراف')),
+            if (_canPay && !_hasExec && !_cancelled) const PopupMenuItem<String>(value: 'cancel', child: Text('لغو فهرست')),
+            if (_canPay && !_hasExec) const PopupMenuItem<String>(value: 'delete', child: Text('حذف فهرست')),
+          ],
+        ),
+      ]),
+      body: AbsorbPointer(
+        absorbing: _busy,
+        child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: <Widget>[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(children: <Widget>[
+                infoRow('عامل اجرا', _isXch ? 'صراف «$_agent»' : 'پرداخت خودمان'),
+                infoRow('وضعیت', switch ('${_b!['state']}') { 'sent' => 'ارسال‌شده', 'cancelled' => 'لغو‌شده', _ => 'پیش‌نویس' }),
+                if ((_b!['note'] ?? '') != '') infoRow('توضیح', '${_b!['note']}'),
+              ]),
+            ),
+          ),
+          for (final BatchLine l in _ls) _lineCard(l),
+        ]),
+      ),
+    );
   }
 
-  Widget _lineCard(Map<String, dynamic> l, bool cancelled) {
-    final double used = _executed['${l['line_uid']}'] ?? 0;
-    final double left = (_d(l['amount_ccy']) - used).clamp(0, double.infinity);
-    final String status = _lineStatus(l);
+  Widget _lineCard(BatchLine l) {
+    final Color c = l.done ? Colors.green.shade800 : (l.closed ? Colors.grey.shade700 : (l.executed4 > 0 ? Colors.orange.shade800 : Colors.black87));
+    final bool canAct = _canPay && !_cancelled && !l.done && !l.closed;
     return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text(
-                      '${l['party']} • ${l['doc_type'] == 'purchase' ? 'خرید' : 'فروش'} #${l['doc_id']}',
-                      style: Theme.of(context).textTheme.titleSmall),
-                  infoRow('سررسید', _fmtDate(l['due_date'])),
-                  infoRow('طرف‌حساب اصلی / ذی‌نفع',
-                      '${l['party']} / ${l['beneficiary'] ?? '—'}'),
-                  if (_canSeeAccounts &&
-                      ((l['account_no'] ?? '').toString().isNotEmpty ||
-                          (l['account_owner'] ?? '').toString().isNotEmpty))
-                    infoRow('حساب / صاحب حساب',
-                        '${l['account_no'] ?? '—'} / ${l['account_owner'] ?? '—'}${(l['bank'] ?? '').toString().isEmpty ? '' : ' • ${l['bank']}'}'),
-                  infoRow('دستور',
-                      '${Fmt.number(_d(l['amount_ccy']), dec: 4)} ${l['ccy']}'),
-                  infoRow('اجراشده', '${Fmt.number(used, dec: 4)} ${l['ccy']}'),
-                  infoRow('باقی‌مانده',
-                      '${Fmt.number(left, dec: 4)} ${l['ccy']} • $status'),
-                  if (!cancelled &&
-                      left > 0 &&
-                      widget.batch['state'] != 'cancelled')
-                    Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: FilledButton.tonalIcon(
-                            onPressed: () => _execute(l),
-                            icon: const Icon(Icons.payments_outlined),
-                            label: const Text('ثبت اجرای واقعی'))),
-                ])));
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          Text('${l.holder} — ${batchAmount(l.payCcy, l.payAmount)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text(l.account, textDirection: TextDirection.ltr),
+          Text('از حساب «${l.party}»${l.fundCcy == 'IRR' ? '' : ' • نرخ ${faNum(l.rate)}'} • کسر از بدهی ${batchAmount(l.debtCcy, l.debtAmount)}'),
+          Text('واریزشده ${batchAmount(l.payCcy, l.paidPay)} • مانده ${batchAmount(l.payCcy, l.leftPay)} • ${l.status}'
+              '${l.closed && l.fundCcy != 'IRR' ? ' (نرخ برگشت ${faNum(l.closeRate)})' : ''}',
+              style: TextStyle(color: c, fontWeight: FontWeight.w600)),
+          if (canAct)
+            Wrap(spacing: 8, children: <Widget>[
+              FilledButton.tonal(onPressed: () => _approve(l), child: const Text('تأیید پرداخت')),
+              if (l.executed4 > 0 || _b!['state'] == 'sent') OutlinedButton(onPressed: () => _close(l), child: const Text('برگشت مانده')),
+            ]),
+        ]),
+      ),
+    );
   }
 }

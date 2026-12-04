@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'charts.dart';
 import 'db.dart' show AppDb;
+import 'excel_io.dart';
+import 'fx_reval_api.dart' show FxRevalPerms;
 import 'fmt.dart' show Fmt;
 import 'fx_doc_field.dart' show kFxRialPerStoredUnit;
 import 'fx_profit.dart' show FxRateBook;
@@ -83,6 +85,7 @@ class ReportsHubScreen extends StatelessWidget {
       ('فروش‌ها', Icons.sell_outlined, const _SalesTab()),
       ('کوت‌ریزی / جداسازی', Icons.blender_outlined, const _KoutSepTab()), // v96
       if (_canMoney) ('بدهکار / بستانکار', Icons.account_balance_wallet_outlined, const _BalancesTab()),
+      if (FxRevalPerms.canView) ('سود و زیان ارز', Icons.currency_exchange_outlined, const _FxPnlTab()),
     ];
     return DefaultTabController(
       length: tabs.length,
@@ -120,6 +123,165 @@ class ReportsHubScreen extends StatelessWidget {
         ),
         body: TabBarView(children: <Widget>[for (final (String, IconData, Widget) t in tabs) t.$3]),
       ),
+    );
+  }
+}
+
+/// گزارش یکپارچهٔ سود و زیان تحقق‌یافته/تحقق‌نیافته از اسناد حسابداری ثبت‌شده.
+/// از API موجود reports.fx استفاده می‌کند تا محاسبات موازی با سرور ایجاد نشود.
+class _FxPnlTab extends StatefulWidget {
+  const _FxPnlTab();
+
+  @override
+  State<_FxPnlTab> createState() => _FxPnlTabState();
+}
+
+class _FxPnlTabState extends State<_FxPnlTab> {
+  bool _loading = true;
+  String? _error;
+  Map<String, dynamic> _report = <String, dynamic>{};
+  int _loadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _period.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _period.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    final int generation = ++_loadGeneration;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final Map<String, dynamic> p = <String, dynamic>{'kind': 'diff'};
+    if (_from != null) p['from'] = _isoD(_from!);
+    if (_to != null) p['to'] = _isoD(_to!);
+    try {
+      final Map<String, dynamic> r = await StockApi.call('reports.fx', p);
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _report = r;
+        _loading = false;
+      });
+    } on StockApiException catch (e) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _error = e.network ? 'برای دریافت گزارش سود و زیان ارز اتصال به سرور لازم است.' : e.message;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _error = 'دریافت گزارش ناموفق بود: $e';
+        _loading = false;
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> get _rows => <Map<String, dynamic>>[
+        for (final dynamic x in (_report['rows'] as List<dynamic>? ?? <dynamic>[]))
+          if (x is Map) Map<String, dynamic>.from(x),
+      ];
+
+  int _n(Object? v) => v is num ? v.toInt() : (int.tryParse('$v') ?? 0);
+  String _rial(Object? v) => Fmt.money(_n(v), from: 'rial', to: 'rial');
+
+  List<String> _headers() => <String>['ماه', 'ارز', 'سود تحقق‌یافته (ریال)', 'زیان تحقق‌یافته (ریال)', 'خالص تحقق‌یافته (ریال)', 'سود تحقق‌نیافته (ریال)', 'زیان تحقق‌نیافته (ریال)', 'خالص تحقق‌نیافته (ریال)', 'خالص کل (ریال)'];
+
+  List<List<String>> _tableRows() => <List<String>>[
+        for (final Map<String, dynamic> r in _rows)
+          <String>[
+            '${r['jmonth'] ?? r['month'] ?? ''}', '${r['ccy'] ?? 'نامشخص'}', _rial(r['realized_gain']), _rial(r['realized_loss']), _rial(r['realized']),
+            _rial(r['unrealized_gain']), _rial(r['unrealized_loss']), _rial(r['unrealized']), _rial(r['total']),
+          ],
+      ];
+
+  Future<void> _excel() async {
+    try {
+      final List<List<String>> summary = <List<String>>[
+        <String>['شاخص', 'مبلغ (ریال)'],
+        <String>['بازه', _periodLabel],
+        <String>['سود تحقق‌یافته (ریال)', _rial(_report['total_gain'])],
+        <String>['زیان تحقق‌یافته (ریال)', _rial(_report['total_loss'])],
+        <String>['خالص تحقق‌یافته (ریال)', _rial(_report['total_realized'])],
+        <String>['سود تحقق‌نیافته (ریال)', _rial(_report['total_unrealized_gain'])],
+        <String>['زیان تحقق‌نیافته (ریال)', _rial(_report['total_unrealized_loss'])],
+        <String>['خالص تحقق‌نیافته (ریال)', _rial(_report['total_unrealized'])],
+        <String>['خالص کل (ریال)', _rial(_report['total_net'])],
+      ];
+      final File f = await ExcelIo.exportSheets(<({String name, List<List<String>> rows})>[
+        (name: 'خلاصه', rows: summary),
+        (name: 'ماه و ارز', rows: <List<String>>[_headers(), ..._tableRows()]),
+      ], filePrefix: 'fx_profit_loss');
+      if (mounted) await ExcelIo.saveOrShare(context, f);
+    } catch (e) {
+      if (mounted) snack(context, 'ساخت Excel ناموفق بود: $e');
+    }
+  }
+
+  Future<void> _pdf() async {
+    try {
+      final File f = await PdfService.buildTableReport(
+        title: 'گزارش سود و زیان ارز', subtitle: _periodLabel,
+        kv: <List<String>>[
+          <String>['تحقق‌یافته', _rial(_report['total_realized'])],
+          <String>['تحقق‌نیافته', _rial(_report['total_unrealized'])],
+          <String>['خالص کل', _rial(_report['total_net'])],
+        ],
+        headers: _headers().reversed.toList(), rows: <List<String>>[for (final List<String> r in _tableRows()) r.reversed.toList()],
+        filePrefix: 'fx_profit_loss', pageNumbers: true,
+        footnote: 'مبالغ بر پایهٔ اسناد حسابداری ثبت‌شده‌اند. تحقق‌یافته و تحقق‌نیافته جدا هستند؛ جمع خالص به ریال است.',
+      );
+      if (mounted) await PdfOutput.show(context, f);
+    } catch (e) {
+      if (mounted) snack(context, 'ساخت PDF ناموفق بود: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
+        Text(_error!, textAlign: TextAlign.center), const SizedBox(height: 12), FilledButton(onPressed: _load, child: const Text('تلاش دوباره')),
+      ])));
+    }
+    final List<Map<String, dynamic>> rows = _rows;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
+        _head('سود و زیان نوسان ارز', _pdf, subtitle: 'مبنای گزارش: اسناد حسابداری ثبت‌شده در بازهٔ انتخابی'),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _excel, icon: const Icon(Icons.table_view_outlined), label: const Text('خروجی Excel'))),
+        Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: <Widget>[
+          _Stat(label: 'خالص تحقق‌یافته', value: _rial(_report['total_realized']), color: _n(_report['total_realized']) >= 0 ? _cGreen : _cRed),
+          _Stat(label: 'خالص تحقق‌نیافته', value: _rial(_report['total_unrealized']), color: _n(_report['total_unrealized']) >= 0 ? _cGreen : _cRed),
+          _Stat(label: 'خالص کل (ریال)', value: _rial(_report['total_net']), color: _n(_report['total_net']) >= 0 ? _cGreen : _cRed),
+        ]))),
+        const Padding(padding: EdgeInsets.fromLTRB(4, 8, 4, 12), child: Text('«تحقق‌یافته» از تفاوت نرخ ثبت‌شده هنگام تسویه می‌آید؛ «تحقق‌نیافته» از تسعیر مانده‌های باز. ارزها جدا نمایش داده می‌شوند و فقط مبلغ ریالی خالص جمع می‌شود.', style: TextStyle(fontSize: 12))),
+        if (rows.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('برای این بازه سند سود/زیان ارزی ثبت‌شده‌ای وجود ندارد.', textAlign: TextAlign.center)))
+        else
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
+            columns: <DataColumn>[for (final String h in _headers()) DataColumn(label: Text(h))],
+            rows: <DataRow>[
+              for (final Map<String, dynamic> r in rows)
+                DataRow(cells: <DataCell>[
+                  DataCell(Text('${r['jmonth'] ?? r['month'] ?? ''}')), DataCell(Text('${r['ccy'] ?? 'نامشخص'}')),
+                  DataCell(Text(_rial(r['realized_gain']))), DataCell(Text(_rial(r['realized_loss']))), DataCell(Text(_rial(r['realized']))),
+                  DataCell(Text(_rial(r['unrealized_gain']))), DataCell(Text(_rial(r['unrealized_loss']))), DataCell(Text(_rial(r['unrealized']))), DataCell(Text(_rial(r['total']))),
+                ]),
+            ],
+          )),
+      ]),
     );
   }
 }

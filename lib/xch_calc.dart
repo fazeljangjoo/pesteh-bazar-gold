@@ -19,6 +19,11 @@ const Map<String, String> kXchKindsFa = <String, String>{
   'we_paid_xch': 'ما به صراف پرداخت کردیم',
 };
 
+/// v98: نوع‌هایی که فقط سیستم می‌سازد (در فرم دستی صراف نمی‌آیند)
+const Map<String, String> kXchSystemKindsFa = <String, String>{
+  'xch_adjust': 'برگشت ماندهٔ فهرست با نرخ جدید',
+};
+
 /// توضیح یک‌خطی هر نوع حرکت (برای فرم)
 const Map<String, String> kXchKindsHelp = <String, String>{
   'cust_paid': 'فاکتور فروش مشتری (به ارز خودش) تسویه می‌شود و صراف همان مبلغ را به ما بدهکار می‌شود.',
@@ -124,6 +129,9 @@ class XchMove {
 
   bool get isSettle => kind == 'cust_paid' || kind == 'paid_seller';
 
+  /// v98: برگشت ماندهٔ پرداخت‌نشدهٔ فهرست صراف با نرخ دیگر (فقط از صفحهٔ فهرست ساخته می‌شود)
+  bool get isAdjust => kind == 'xch_adjust';
+
   /// v92: مرحلهٔ صرافیِ شناسنامه
   bool get isLeg => kind == 'leg_in' || kind == 'leg_out';
 
@@ -134,6 +142,12 @@ class XchMove {
   /// [dq4, dr]: تغییر مانده (ده‌هزارم ارز، علامت‌دار) و ارزش ریالی خود حرکت (ریال صحیح، علامت‌دار)
   (int, int) get delta {
     if (isLeg) return kind == 'leg_in' ? (_q4(amountCcy), value) : (-_q4(amountCcy), -value);
+    if (isAdjust) {
+      // v98: ماندهٔ ریالی Y فهرست با نرخ R نپرداخته ماند و با نرخ R2 به ارز برگشت ⇒ Δ = Y/R − Y/R2 واحد به ارزش R2
+      if (payAmount <= 0 || docRate <= 0 || payRate <= 0) return (0, 0);
+      final double delta = payAmount / docRate - payAmount / payRate;
+      return (-_q4(delta), -(delta * payRate).round());
+    }
     if (isSettle) {
       final double rate = ccy == 'IRR' ? 1.0 : docRate;
       final int r = (amountCcy * rate).round();
@@ -306,6 +320,7 @@ XchRun xchRun(List<XchMove> moves) {
       db = -carryTot + drOpen;
       if (dq.abs() > need) p.lots.add(XchLot(lotId, m.date, dq > 0 ? dq.abs() - need : -(dq.abs() - need), drOpen));
     }
+    if (m.isAdjust) real = db; // v98: برگشت مانده با نرخ جدید طرف پولی ندارد ⇒ کل تغییر دفتری سود/زیان است (همان سرور)
     p
       ..q4 = q
       ..book = b
