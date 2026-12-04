@@ -2411,7 +2411,8 @@ class AppDb {
   Future<List<Map<String, dynamic>>> mixSourcesOf(int mixPurchaseId) async {
     final d = await db;
     return d.rawQuery('''
-        SELECT ms.*, p.type_name AS type_name, p.code AS code, p.date AS source_date, c.name AS category_name
+        SELECT ms.*, p.type_name AS type_name, p.code AS code, p.date AS source_date, c.name AS category_name,
+               p.seller AS seller, p.ounce AS ounce, p.gram AS gram, p.price AS price, p.is_mix AS source_is_mix, p.base_type AS base_type -- v100: چاپ لات کوت
         FROM mix_sources ms
         JOIN purchases p ON p.id = ms.source_purchase_id
         JOIN categories c ON c.id = p.category_id
@@ -2511,7 +2512,7 @@ class AppDb {
   /// [waste] == null یعنی بررسی انجام نمی‌شود (سازگاری با نسخه‌های قدیمی).
   double? _checkWaste(List<Map<String, dynamic>> srcs, double net, double? waste) {
     if (waste == null) return null;
-    if (waste < 0 || waste > 1e9) throw Exception('وزن ضایعات نامعتبر است');
+    if (waste < -1e9 || waste > 1e9) throw Exception('وزن ضایعات نامعتبر است'); // v100: منفی = زیادبود کوت
     var taken = 0.0;
     for (final s in srcs) {
       taken += _r(s['weight'] as double, 3);
@@ -2618,7 +2619,9 @@ class AppDb {
             'large_sack_count': _r(largeSackCount, 2),
             'ounce': _rn(ounce, 3),
             'gram': _rn(gram, 2),
-            if (wasteV != null) 'waste': wasteV,
+            // v100: زیادبود (waste منفی) با کلید جدا؛ سرور قدیم آن را نادیده می‌گیرد و بدون بررسی ضایعات ثبت می‌کند
+            if (wasteV != null && wasteV >= 0) 'waste': wasteV,
+            if (wasteV != null && wasteV < 0) 'surplus_kg': -wasteV,
             'note': nt,
             if (_uidOrNull(warehouseUid) != null) 'warehouse_uid': _uidOrNull(warehouseUid),
             if (_uidOrNull(ounceUid) != null) 'ounce_uid': _uidOrNull(ounceUid),
@@ -2785,7 +2788,9 @@ class AppDb {
             'large_sack_count': _r(largeSackCount, 2),
             'ounce': _rn(ounce, 3),
             'gram': _rn(gram, 2),
-            if (wasteV != null) 'waste': wasteV,
+            // v100: زیادبود (waste منفی) با کلید جدا؛ سرور قدیم آن را نادیده می‌گیرد و بدون بررسی ضایعات ثبت می‌کند
+            if (wasteV != null && wasteV >= 0) 'waste': wasteV,
+            if (wasteV != null && wasteV < 0) 'surplus_kg': -wasteV,
             'note': nt,
             if (uidsGiven && _uidOrNull(warehouseUid) != null) 'warehouse_uid': _uidOrNull(warehouseUid),
             if (uidsGiven) 'ounce_uid': _uidOrNull(ounceUid),

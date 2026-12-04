@@ -8,9 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'db.dart';
 import 'entity_store.dart' show EntityStore; // v94: کوت در جریان همگام
 import 'license_service.dart';
+import 'lot_print.dart' show LotPrintInput, buildLotDetailsPdf, lotWho; // v100
+import 'mix_blend_calc.dart'; // v100
 import 'pdf_output.dart' show PdfOutput;
 import 'perms.dart' show StaffPerms;
-import 'pdf_service.dart' show PdfService;
 import 'processing_flow_ui.dart' show askEndReport;
 import 'returns_ui.dart' show ReturnsHelp; // v95: شناسهٔ سرور لات‌ها
 import 'sync_service.dart'; // v95
@@ -175,8 +176,14 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
   final _largeSack = TextEditingController();
   final _ounce = TextEditingController();
   final _gram = TextEditingController();
-  final _waste = TextEditingController();
   final _note = TextEditingController();
+  // v100: کم‌بود / زیادبود وزن (فقط یکی) و فیلدهایی که کاربر خودش عوض کرده (دیگر خودکار پر نمی‌شوند)
+  MixAdj _adj = MixAdj.none;
+  final _adjKg = TextEditingController();
+  final Set<String> _manual = <String>{};
+
+  /// v100: کوت‌ریزی یک‌مرحله‌ای (تازه یا ویرایش) — لات جدید از ورودی‌ها خودکار پر می‌شود. جداسازی مثل قبل مرحله‌ای است.
+  bool get _oneStep => !_sep;
 
   @override
   void initState() {
@@ -234,12 +241,23 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
       _rows.add(r);
     }
     if (_rows.isEmpty) _rows.add(_SourceRow());
-    if (e['waste'] != null) {
-      _waste.text = plain(e['waste'] as num);
-    } else {
-      final d = takenOld - (e['net_weight'] as num).toDouble();
-      _waste.text = d > 0.0005 ? plain(double.parse(d.toStringAsFixed(3))) : '';
+    // v100: waste مثبت = کم‌بود، منفی = زیادبود؛ کوت قدیمیِ بدون waste ⇒ از اختلاف وزن
+    final num wasteOld = e['waste'] as num? ?? double.parse((takenOld - (e['net_weight'] as num).toDouble()).toStringAsFixed(3));
+    final (MixAdj a, double kg) = mixAdjFromWaste(wasteOld);
+    _adj = a;
+    _adjKg.text = a == MixAdj.none ? '' : plain(kg);
+    // همان فرم و همان مقادیر ذخیره‌شده: فیلدی که با محاسبهٔ خودکار فرق دارد «دستی» حساب می‌شود و دست نمی‌خورد
+    final MixBlendFill f = _fill;
+    bool differs(TextEditingController c, double? auto) {
+      final double? v = parseNum(c.text);
+      if (v == null && auto == null) return false;
+      return v == null || auto == null || (v - auto).abs() > 0.005;
     }
+    _manual.clear();
+    if (differs(_smallSack, f.small)) _manual.add('small');
+    if (differs(_largeSack, f.large)) _manual.add('large');
+    if (differs(_ounce, f.ounce)) _manual.add('ounce');
+    if (differs(_gram, f.gram)) _manual.add('gram');
     if (mounted) setState(() {});
   }
 
@@ -248,7 +266,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
     for (final r in _rows) {
       r.dispose();
     }
-    for (final c in [_typeName, _netWeight, _smallSack, _largeSack, _ounce, _gram, _waste, _note]) {
+    for (final c in [_typeName, _netWeight, _smallSack, _largeSack, _ounce, _gram, _adjKg, _note]) {
       c.dispose();
     }
     super.dispose();
@@ -258,48 +276,54 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
   List<_SourceRow> get _chosen => _rows.where((r) => r.lot != null && _byId[r.lot] != null).toList();
   double get _takenSum => _chosen.fold<double>(0, (s, r) => s + (parseNum(r.weight.text) ?? 0));
 
-  double get _balanceDiff {
-    final net = parseNum(_netWeight.text) ?? 0;
-    final double waste = parseNum(_waste.text) ?? 0.0;
-    return double.parse((_takenSum - net - waste).toStringAsFixed(3));
+  /// v100: کم‌بود/زیادبود (کیلو؛ «بدون» ⇒ ۰)
+  double get _adjAmount => _adj == MixAdj.none ? 0 : (parseNum(_adjKg.text) ?? 0);
+
+  /// v100: وزن خالص لات جدید = جمع ورودی‌ها ∓ کم‌بود/زیادبود (قابل تایپ نیست)
+  double get _netCalc => mixBlendNet(_takenSum, _adj, _adjAmount);
+
+  /// v100: پرکردن خودکار از ورودی‌ها (mix_blend_calc.dart)
+  MixBlendFill get _fill => mixBlendFill(<MixBlendInput>[
+        for (final r in _chosen)
+          MixBlendInput(
+            kg: parseNum(r.weight.text) ?? 0,
+            small: parseNum(r.small.text) ?? 0,
+            large: parseNum(r.large.text) ?? 0,
+            ounce: (_byId[r.lot]!['ounce'] as num?)?.toDouble(),
+            gram: (_byId[r.lot]!['gram'] as num?)?.toDouble(),
+            price: (_byId[r.lot]!['price'] as num?)?.toDouble(),
+            name: _who(_byId[r.lot]!),
+          ),
+      ]);
+
+  /// v100: بهای تمام‌شدهٔ هر کیلو لات جدید (میانگین وزنی فی ورودی‌ها ± سهم کم‌بود/زیادبود)؛ null ⇒ قابل محاسبه نیست
+  double? get _costCalc {
+    final double? p = _fill.price;
+    return p == null ? null : mixBlendCost(p, _takenSum, _adj, _adjAmount);
   }
+
+  /// v100: نوشتن مقادیر محاسبه‌شده در فیلدهای لات جدید (فیلدی که کاربر خودش عوض کرده دست نمی‌خورد).
+  void _autoFill() {
+    if (!_oneStep) return;
+    final MixBlendFill f = _fill;
+    String t(double? v, int dec) => v == null ? '' : plain(double.parse(v.toStringAsFixed(dec)));
+    _netWeight.text = _takenSum > 0 ? plain(_netCalc) : '';
+    if (!_manual.contains('small')) _smallSack.text = f.small > 0 ? t(f.small, 2) : '';
+    if (!_manual.contains('large')) _largeSack.text = f.large > 0 ? t(f.large, 2) : '';
+    if (!_manual.contains('ounce')) _ounce.text = t(f.ounce, 2);
+    if (!_manual.contains('gram')) _gram.text = t(f.gram, 2);
+  }
+
+  /// setState + پرکردن خودکار (بعد از هر تغییر ورودی‌ها یا کم‌بود/زیادبود)
+  void _changed([VoidCallback? fn]) => setState(() {
+        fn?.call();
+        _autoFill();
+      });
 
   /// میانگین وزنی گرم/انس/فی بر اساس وزن برداشتی (جنس بی‌مقدار ⇒ «قابل محاسبه نیست»).
   ({double? gram, double? ounce, double? price, double w, List<String> noGram, List<String> noOunce, List<String> noPrice}) get _avg {
-    double w = 0, g = 0, o = 0, p = 0;
-    final noG = <String>[], noO = <String>[], noP = <String>[];
-    for (final r in _chosen) {
-      final e = _byId[r.lot]!;
-      final x = parseNum(r.weight.text) ?? 0;
-      if (x <= 0) continue;
-      final name = _who(e);
-      w += x;
-      final gv = e['gram'] as num?, ov = e['ounce'] as num?, pv = e['price'] as num?;
-      if (gv == null) {
-        noG.add(name);
-      } else {
-        g += gv * x;
-      }
-      if (ov == null || ov <= 0) {
-        noO.add(name);
-      } else {
-        o += ov * x;
-      }
-      if (pv == null || pv <= 0) {
-        noP.add(name);
-      } else {
-        p += pv * x;
-      }
-    }
-    return (
-      gram: w > 0 && noG.isEmpty ? g / w : null,
-      ounce: w > 0 && noO.isEmpty ? o / w : null,
-      price: w > 0 && noP.isEmpty ? p / w : null,
-      w: w,
-      noGram: noG,
-      noOunce: noO,
-      noPrice: noP,
-    );
+    final MixBlendFill f = _fill;
+    return (gram: f.gram, ounce: f.ounce, price: f.price, w: f.kg, noGram: f.noGram, noOunce: f.noOunce, noPrice: f.noPrice);
   }
 
   static String _who(Map<String, dynamic> e) {
@@ -342,7 +366,8 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
           for (final r in _chosen) {'lot': r.lot, 'kg': r.weight.text, 'small': r.small.text, 'large': r.large.text, 'wh': r.wh},
         ],
         'spec': {
-          'cat': _categoryId, 'base': _baseType, 'name': _typeName.text, 'net': _netWeight.text, 'waste': _waste.text,
+          'cat': _categoryId, 'base': _baseType, 'name': _typeName.text, 'net': _netWeight.text,
+          'adj': _adj.name, 'adj_kg': _adjKg.text, 'manual': _manual.toList(), // v100 (به‌جای waste)
           'small': _smallSack.text, 'large': _largeSack.text, 'ounce': _ounce.text, 'gram': _gram.text, 'note': _note.text,
         },
       };
@@ -370,14 +395,21 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
     _baseType = sp['base'] as String?;
     _typeName.text = '${sp['name'] ?? ''}';
     _netWeight.text = '${sp['net'] ?? ''}';
-    _waste.text = '${sp['waste'] ?? ''}';
+    // v100: کم‌بود/زیادبود؛ پیش‌نویس قدیمی با «ضایعات» ⇒ کم‌بود
+    final MixAdj a = MixAdj.values.firstWhere((MixAdj x) => x.name == sp['adj'], orElse: () => MixAdj.none);
+    final double oldWaste = parseNum('${sp['waste'] ?? ''}') ?? 0;
+    _adj = a != MixAdj.none ? a : (oldWaste > 0 ? MixAdj.shortage : MixAdj.none);
+    _adjKg.text = a != MixAdj.none ? '${sp['adj_kg'] ?? ''}' : (oldWaste > 0 ? plain(oldWaste) : '');
+    _manual
+      ..clear()
+      ..addAll(<String>[for (final Object? m in (sp['manual'] as List? ?? const <Object?>[])) '$m']);
     _smallSack.text = '${sp['small'] ?? ''}';
     _largeSack.text = '${sp['large'] ?? ''}';
     _ounce.text = '${sp['ounce'] ?? ''}';
     _gram.text = '${sp['gram'] ?? ''}';
     _note.text = '${sp['note'] ?? ''}';
     _loadBaseTypes();
-    if (mounted) setState(() {});
+    if (mounted) _changed();
   }
 
   /// v95: «شروع کوت‌ریزی» (mixes.open، آنلاین): حداقل دو لات + نام لات جدید؛ وزن و عدل‌ها همین حالا از لات‌ها برداشته و به لات کوت
@@ -491,13 +523,14 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
     if (_categoryId == null) return snack(context, 'دسته را انتخاب کنید');
     if (_baseType == null || _baseType!.isEmpty) return snack(context, 'نوع پسته (زیردسته) را انتخاب کنید');
     if (_typeName.text.trim().isEmpty) return snack(context, 'نام لات جدید را وارد کنید');
-    final net = parseNum(_netWeight.text) ?? 0;
-    if (net <= 0) return snack(context, 'وزن نهایی لات جدید (بعد از توزین) را وارد کنید');
-    final double waste = parseNum(_waste.text) ?? 0.0;
-    final diff = _balanceDiff;
-    if (diff.abs() > 0.0015) {
-      return snack(context, diff > 0 ? '${faNum(diff)} کیلو اختلاف ثبت‌نشده دارید؛ اگر خاک یا ضایعات بوده در «ضایعات» وارد کنید' : 'وزن (خالص) + ضایعات به اندازهٔ ${faNum(-diff)} کیلو از وزن برداشته‌شده بیشتر است');
+    // v100: کوت تازه حداقل دو لات (مثل شروع مرحله‌ای)؛ وزن خالص = جمع ورودی‌ها ∓ کم‌بود/زیادبود
+    if (!_isEdit && sel.where((r) => (parseNum(r.weight.text) ?? 0) > 0).map((r) => r.lot).toSet().length < 2) {
+      return snack(context, 'برای کوت‌ریزی حداقل دو جنس (لات) ورودی با وزن انتخاب کنید');
     }
+    if (_adj != MixAdj.none && _adjAmount <= 0) return snack(context, 'مقدار ${_adj == MixAdj.shortage ? 'کم‌بود' : 'زیادبود'} را وارد کنید یا «بدون» را انتخاب کنید');
+    final net = _netCalc;
+    if (net <= 0) return snack(context, 'کم‌بود نمی‌تواند به اندازهٔ کل وزن ورودی باشد');
+    final double waste = mixAdjWaste(_adj, double.parse(_adjAmount.toStringAsFixed(3)));
     setState(() => _saving = true);
     try {
       // یک لات چند بار ⇒ جمع (همان قاعدهٔ سرور)
@@ -565,40 +598,46 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
     }
   }
 
-  /// گزارش PDF پایان کوت‌ریزی: لات‌های ورودی، میانگین‌ها، لات جدید، ضایعات، تاریخ شروع و پایان.
+  /// گزارش PDF کوت‌ریزی (v100: همان چاپ مشخصات لات): هر لات ورودی با فروشنده/نام لات، نوع و دسته، گرم، انس و فی هر کیلو،
+  /// و مشخصات لات نهایی (وزن، عدل‌ها، انس، گرم، کم‌بود/زیادبود و بهای تمام‌شدهٔ هر کیلو). فی‌ها فقط با مجوز قیمت.
   Future<void> _report() async {
     final a = _avg;
-    final net = parseNum(_netWeight.text) ?? 0, waste = parseNum(_waste.text) ?? 0;
+    final bool price = StaffPerms.I.canPriceIn('mixing'); // v87
+    final double net = _netCalc, adj = _adjAmount;
+    final double? cost = _costCalc;
     final cat = _categories.where((c) => c['id'] == _categoryId).map((c) => '${c['name']}').join();
-    final File f = await PdfService.buildTableReport(
-      title: 'گزارش پایان کوت‌ریزی — ${_typeName.text.trim()}',
+    final File f = await buildLotDetailsPdf(
+      title: 'گزارش کوت‌ریزی — ${_typeName.text.trim()}',
       subtitle: 'شروع ${jalaliDateFromDt(_start)}  •  پایان ${jalaliDateFromDt(_end)}',
-      kv: [
-        ['جمع وزن برداشته‌شده (خالص)', '${faNum(_takenSum)} کیلو', 'b'],
-        ['میانگین گرم ورودی', a.gram == null ? 'قابل محاسبه نیست' : faNum(a.gram!, dec: 2)],
-        ['میانگین انس ورودی', a.ounce == null ? 'قابل محاسبه نیست' : faNum(a.ounce!, dec: 2)],
-        if (StaffPerms.I.canPriceIn('mixing') /* v87 */) ['میانگین فی ورودی', a.price == null ? 'قابل محاسبه نیست' : faNum(a.price!, dec: 0)],
-        ['لات جدید', '$cat ${_baseType ?? ''} — ${_typeName.text.trim()}'],
-        ['وزن نهایی لات جدید (خالص)', '${faNum(net)} کیلو', 'b'],
-        ['ضایعات / خاک', '${faNum(waste)} کیلو${_takenSum > 0 ? ' (${faNum(waste * 100 / _takenSum, dec: 2)}٪)' : ''}'],
-        ['عدل کوچک / بزرگ لات جدید', '${faNum(parseNum(_smallSack.text) ?? 0, dec: 0)} / ${faNum(parseNum(_largeSack.text) ?? 0, dec: 0)}'],
-        if (parseNum(_ounce.text) != null) ['انس لات جدید', faNum(parseNum(_ounce.text)!, dec: 2)],
-        if (parseNum(_gram.text) != null) ['گرم لات جدید', faNum(parseNum(_gram.text)!, dec: 2)],
-        if (_note.text.trim().isNotEmpty) ['توضیحات', _note.text.trim()],
+      kv: <List<String>>[
+        <String>['لات نهایی', '$cat — ${_baseType ?? ''} — ${_typeName.text.trim()}', 'b'],
+        <String>['جمع وزن ورودی‌ها (خالص)', '${faNum(_takenSum)} کیلو'],
+        if (_adj == MixAdj.shortage && adj > 0) <String>['کم‌بود وزن', '${faNum(adj)} کیلو'],
+        if (_adj == MixAdj.surplus && adj > 0) <String>['زیادبود وزن', '${faNum(adj)} کیلو'],
+        <String>['وزن خالص لات نهایی', '${faNum(net)} کیلو', 'b'],
+        <String>['عدل کوچک / بزرگ', '${faNum(parseNum(_smallSack.text) ?? 0, dec: 0)} / ${faNum(parseNum(_largeSack.text) ?? 0, dec: 0)}'],
+        <String>['انس', parseNum(_ounce.text) == null ? '—' : faNum(parseNum(_ounce.text)!, dec: 2)],
+        <String>['گرم', parseNum(_gram.text) == null ? '—' : faNum(parseNum(_gram.text)!, dec: 2)],
+        <String>['میانگین وزنی ورودی‌ها (انس / گرم)', '${a.ounce == null ? '—' : faNum(a.ounce!, dec: 2)} / ${a.gram == null ? '—' : faNum(a.gram!, dec: 2)}'],
+        if (price) <String>['میانگین وزنی فی ورودی‌ها', a.price == null ? 'قابل محاسبه نیست' : faNum(a.price!, dec: 0)],
+        if (price) <String>['بهای تمام‌شدهٔ هر کیلو', cost == null ? 'قابل محاسبه نیست' : faNum(cost, dec: 0), 'b'],
+        if (_note.text.trim().isNotEmpty) <String>['توضیحات', _note.text.trim()],
       ],
-      headers: const ['کد', 'فروشنده / نام لات', 'نوع', 'وزن برداشتی (کیلو)', 'عدل کوچک/بزرگ', 'انس', 'گرم'],
-      rows: [
+      inputs: <LotPrintInput>[
         for (final r in _chosen)
-          () {
-            final e = _byId[r.lot]!;
-            return <String>[
-              '${e['code'] ?? ''}', _who(e), '${e['category_name'] ?? ''} ${e['type_name'] ?? ''}', faNum(parseNum(r.weight.text) ?? 0),
-              '${faNum(parseNum(r.small.text) ?? 0, dec: 0)}/${faNum(parseNum(r.large.text) ?? 0, dec: 0)}',
-              e['ounce'] == null ? '—' : faNum(e['ounce'] as num, dec: 2), e['gram'] == null ? '—' : faNum(e['gram'] as num, dec: 2),
-            ];
-          }(),
+          LotPrintInput(
+            code: '${_byId[r.lot]!['code'] ?? ''}',
+            who: lotWho(_byId[r.lot]!),
+            type: '${_byId[r.lot]!['type_name'] ?? ''} — ${_byId[r.lot]!['category_name'] ?? ''}',
+            kg: parseNum(r.weight.text) ?? 0,
+            small: parseNum(r.small.text) ?? 0,
+            large: parseNum(r.large.text) ?? 0,
+            ounce: (_byId[r.lot]!['ounce'] as num?)?.toDouble(),
+            gram: (_byId[r.lot]!['gram'] as num?)?.toDouble(),
+            price: (_byId[r.lot]!['price'] as num?)?.toDouble(),
+          ),
       ],
-      filePrefix: 'mix_report',
+      showPrice: price,
       signatures: const ['مسئول کوت‌ریزی', 'انباردار'],
     );
     if (mounted) await PdfOutput.show(context, f);
@@ -607,17 +646,20 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
   // ───────── ویجت‌ها ─────────
   Widget _lotDropdown(_SourceRow r) {
     final cur = _byId[r.lot];
+    // v100: لاتی که در ردیف دیگری انتخاب شده در فهرست این ردیف نمی‌آید
+    final Set<int> taken = <int>{for (final x in _rows) if (!identical(x, r) && x.lot != null) x.lot!};
+    final List<Map<String, dynamic>> lots = _lots.where((e) => !taken.contains(e['id'] as int)).toList();
     return DropdownButtonFormField<int>(
-      key: ValueKey('ml-${identityHashCode(r)}-${_lots.length}'),
+      key: ValueKey('ml-${identityHashCode(r)}-${lots.length}'),
       initialValue: cur == null ? null : r.lot,
       isExpanded: true,
       itemHeight: 56,
       decoration: const InputDecoration(labelText: 'لات', border: OutlineInputBorder()),
       selectedItemBuilder: (_) => [
-        for (final e in _lots) Align(alignment: AlignmentDirectional.centerStart, child: Text('${_who(e)}  ·  ${e['code'] ?? ''}', overflow: TextOverflow.ellipsis)),
+        for (final e in lots) Align(alignment: AlignmentDirectional.centerStart, child: Text('${_who(e)}  ·  ${e['code'] ?? ''}', overflow: TextOverflow.ellipsis)),
       ],
       items: [
-        for (final e in _lots)
+        for (final e in lots)
           DropdownMenuItem<int>(
             value: e['id'] as int,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -633,7 +675,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             ]),
           ),
       ],
-      onChanged: (v) => setState(() {
+      onChanged: (v) => _changed(() {
         r.lot = v;
         r.wh = null;
         _fillAll(r);
@@ -675,7 +717,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
           enabled: !r.all,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(labelText: l, border: const OutlineInputBorder(), isDense: true),
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _changed(),
           validator: req
               ? (v) {
                   final n = parseNum(v);
@@ -699,7 +741,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
         title: const Text('همه موجودی'),
         onChanged: r.lot == null
             ? null
-            : (v) => setState(() {
+            : (v) => _changed(() {
                   r.all = v ?? false;
                   _fillAll(r);
                 }),
@@ -716,7 +758,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: _lotDropdown(r)),
         if (_rows.length > 1)
-          IconButton(tooltip: 'حذف لات', icon: const Icon(Icons.remove_circle_outline), onPressed: () => setState(() => _rows.removeAt(i).dispose())),
+          IconButton(tooltip: 'حذف لات', icon: const Icon(Icons.remove_circle_outline), onPressed: () => _changed(() => _rows.removeAt(i).dispose())),
       ]),
       if (e != null) _lotInfo(e),
     ]);
@@ -746,32 +788,93 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           infoRow('میانگین گرم', a.gram == null ? 'قابل محاسبه نیست' : faNum(a.gram!, dec: 2), valueColor: a.gram == null ? scheme.error : null),
           infoRow('میانگین انس', a.ounce == null ? 'قابل محاسبه نیست' : faNum(a.ounce!, dec: 2), valueColor: a.ounce == null ? scheme.error : null),
-          infoRow('میانگین قیمت (فی)', a.price == null ? 'قابل محاسبه نیست' : faNum(a.price!, dec: 0), valueColor: a.price == null ? scheme.error : null),
+          if (StaffPerms.I.canPriceIn('mixing') /* v100: بدون مجوز قیمت ⇒ فی نمایش داده نمی‌شود */)
+            infoRow('میانگین قیمت (فی)', a.price == null ? 'قابل محاسبه نیست' : faNum(a.price!, dec: 0), valueColor: a.price == null ? scheme.error : null),
           if (a.noGram.isNotEmpty) Text('⚠ بدون گرم: ${a.noGram.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
           if (a.noOunce.isNotEmpty) Text('⚠ بدون انس: ${a.noOunce.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
-          if (a.noPrice.isNotEmpty) Text('⚠ بدون قیمت: ${a.noPrice.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
+          if (a.noPrice.isNotEmpty && StaffPerms.I.canPriceIn('mixing')) Text('⚠ بدون قیمت: ${a.noPrice.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
           Text('میانگین وزنی بر اساس وزن برداشتی از هر لات (${faNum(a.w)} کیلو).', style: const TextStyle(color: Colors.black54, fontSize: 12)),
         ]),
       ),
     );
   }
 
-  Widget _balanceCard() {
+  /// v100: مشخصات محاسبه‌شدهٔ لات جدید (وزن ثابت، کم‌بود/زیادبود، عدل‌ها، انس، گرم و بها) — همه به‌جز وزن قابل تغییر.
+  Widget _calcSection() {
     final scheme = Theme.of(context).colorScheme;
-    final net = parseNum(_netWeight.text) ?? 0;
-    final double waste = parseNum(_waste.text) ?? 0.0;
-    final diff = _balanceDiff;
-    final ok = diff.abs() <= 0.0015;
+    final bool price = StaffPerms.I.canPriceIn('mixing');
+    final double? cost = _costCalc, avgP = _fill.price;
+    Widget manualField(TextEditingController c, String key, String label) => numField(c, label, hint: '0', onChanged: () => setState(() => _manual.add(key)));
     return Card(
+      color: scheme.secondaryContainer.withValues(alpha: 0.35),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          infoRow('برداشته‌شده (خالص)', '${faNum(_takenSum)} کیلو'),
-          infoRow('وزن (خالص) + ضایعات', '${faNum(net + waste)} کیلو'),
-          Text(
-            ok ? '✓ وزن‌ها برابرند' : (diff > 0 ? '${faNum(diff)} کیلو اختلاف ثبت‌نشده دارید؛ اگر خاک یا ضایعات بوده در «ضایعات» وارد کنید' : 'وزن (خالص) + ضایعات به اندازهٔ ${faNum(-diff)} کیلو از وزن برداشته‌شده بیشتر است'),
-            style: TextStyle(color: ok ? Colors.green.shade700 : scheme.error),
+          Row(children: [
+            const Expanded(child: Text('محاسبه‌شده از لات‌های ورودی (قابل تغییر)', style: TextStyle(fontWeight: FontWeight.bold))),
+            if (_manual.isNotEmpty)
+              TextButton.icon(
+                onPressed: () => _changed(_manual.clear),
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('محاسبهٔ دوباره'),
+              ),
+          ]),
+          const SizedBox(height: 8),
+          SegmentedButton<MixAdj>(
+            segments: const <ButtonSegment<MixAdj>>[
+              ButtonSegment<MixAdj>(value: MixAdj.none, label: Text('بدون کم/زیاد')),
+              ButtonSegment<MixAdj>(value: MixAdj.shortage, label: Text('کم‌بود')),
+              ButtonSegment<MixAdj>(value: MixAdj.surplus, label: Text('زیادبود')),
+            ],
+            selected: <MixAdj>{_adj},
+            showSelectedIcon: false,
+            onSelectionChanged: (Set<MixAdj> v) => _changed(() {
+              _adj = v.first;
+              if (_adj == MixAdj.none) _adjKg.clear();
+            }),
           ),
+          const SizedBox(height: 8),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_adj != MixAdj.none) ...[
+              Expanded(child: numField(_adjKg, _adj == MixAdj.shortage ? 'کم‌بود (کیلو)' : 'زیادبود (کیلو)', required: true, onChanged: () => _changed())),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextFormField(
+                  key: ValueKey<String>('net-${_netWeight.text}'),
+                  initialValue: _netWeight.text,
+                  readOnly: true,
+                  enabled: false,
+                  decoration: InputDecoration(
+                    labelText: 'وزن خالص لات جدید (کیلو)',
+                    helperText: _adj == MixAdj.none ? 'جمع وزن ورودی‌ها' : (_adj == MixAdj.shortage ? 'جمع ورودی‌ها − کم‌بود' : 'جمع ورودی‌ها + زیادبود'),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+          Row(children: [
+            Expanded(child: manualField(_smallSack, 'small', 'عدل کوچک')),
+            const SizedBox(width: 8),
+            Expanded(child: manualField(_largeSack, 'large', 'عدل بزرگ')),
+            const SizedBox(width: 8),
+            Expanded(child: manualField(_ounce, 'ounce', 'انس')),
+            const SizedBox(width: 8),
+            Expanded(child: manualField(_gram, 'gram', 'گرم')),
+          ]),
+          if (price) ...[
+            infoRow('میانگین وزنی فی ورودی‌ها', avgP == null ? 'قابل محاسبه نیست' : faNum(avgP, dec: 0), valueColor: avgP == null ? scheme.error : null),
+            infoRow('بهای تمام‌شدهٔ هر کیلو لات جدید', cost == null ? 'قابل محاسبه نیست' : faNum(cost, dec: 0), valueColor: cost == null ? scheme.error : scheme.primary),
+            if (_adj != MixAdj.none && _adjAmount > 0)
+              Text(
+                '${_adj == MixAdj.shortage ? 'کم‌بود' : 'زیادبود'}: ${faNum(_adjAmount)} کیلو × فی ÷ وزن کوت (${faNum(_netCalc)} کیلو) '
+                '${_adj == MixAdj.shortage ? 'به' : 'از'} بهای هر کیلو ${_adj == MixAdj.shortage ? 'اضافه' : 'کم'} می‌شود.',
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+          ],
         ]),
       ),
     );
@@ -800,16 +903,17 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
               color: Theme.of(context).colorScheme.primaryContainer,
               child: Padding(
                 padding: EdgeInsets.all(12),
-                child: Text(_isEdit
-                    ? 'کوت‌ریزی یک فرایند است: لات‌ها را انتخاب کنید (پسته‌ها قاطی می‌شوند)؛ هزینهٔ ضایعات به‌صورت میانگین روی فی لات جدید می‌نشیند.'
-                    : 'کوت‌ریزی دو مرحله دارد: ۱) حداقل دو لات و نام لات جدید ⇒ «شروع کوت‌ریزی» (وزن و عدل‌ها همین حالا از لات‌ها برداشته و به لات کوت منتقل می‌شود). '
-                        '۲) بعد از کوت‌ریزی از «مخلوط / جداسازی ⇐ کوت‌ریزی» یک یا چند خروجی با همهٔ مشخصات ثبت و کوت را ببندید.'),
+                child: Text(_oneStep // v100
+                    ? 'لات‌های ورودی را انتخاب کنید؛ وزن، عدل‌ها، انس، گرم و بهای لات جدید خودکار از روی آن‌ها پر می‌شود (به‌جز وزن، همه قابل تغییر). '
+                        'شما فقط دسته، نوع، نام لات و انبار را وارد کنید. کم‌بود یا زیادبود وزن (فقط یکی) بهای هر کیلو را تنظیم می‌کند.'
+                    : 'جداسازی دو مرحله دارد: ۱) لات‌ها و نام ⇒ «شروع جداسازی» (وزن و عدل‌ها همین حالا از لات‌ها برداشته می‌شود). '
+                        '۲) بعد از «مخلوط / جداسازی ⇐ جداکردن» یک یا چند خروجی با همهٔ مشخصات ثبت و فرایند را ببندید.'),
               ),
             ),
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: JalaliDateField(label: 'تاریخ شروع', value: _start, onChanged: (d) => setState(() => _start = d))),
-              if (_isEdit) ...<Widget>[ // v95: تاریخ پایان در «بستن کوت»
+              if (_isEdit || _oneStep) ...<Widget>[ // v95: تاریخ پایان در «بستن کوت» · v100: کوت یک‌مرحله‌ای
                 const SizedBox(width: 8),
                 Expanded(child: JalaliDateField(label: 'تاریخ پایان', value: _end, onChanged: (d) => setState(() => _end = d))),
               ],
@@ -819,7 +923,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             for (int i = 0; i < _rows.length; i++) _rowCard(i, wide),
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(onPressed: () => setState(() => _rows.add(_SourceRow())), icon: const Icon(Icons.add), label: const Text('لات دیگر')),
+              child: TextButton.icon(onPressed: () => _changed(() => _rows.add(_SourceRow())), icon: const Icon(Icons.add), label: const Text('لات دیگر')),
             ),
             Card(child: Padding(padding: const EdgeInsets.all(12), child: infoRow('جمع وزن برداشته‌شده (خالص)', '${faNum(_takenSum)} کیلو'))),
             const SizedBox(height: 8),
@@ -869,7 +973,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             ]),
             const SizedBox(height: 12),
             textField(_typeName, _sep ? 'نام این جداسازی / غربال (مثلاً «غربال اکبری»)' : 'نام لات جدید (مثلاً «کوت‌ریز»)', required: true),
-            if (!_isEdit) ...<Widget>[ // v95: وزن نهایی، ضایعات، عدل، انس و گرم ⇒ در «بستن کوت» برای هر خروجی
+            if (!_isEdit && !_oneStep) ...<Widget>[ // v95: وزن نهایی، ضایعات، عدل، انس و گرم ⇒ در «بستن» برای هر خروجی (v100: فقط جداسازی)
               WarehousePicker(label: 'انبار پیش‌فرض خروجی‌ها', value: _warehouseUid, useLast: true, onChanged: (v) => _warehouseUid = v),
               FieldGate(field: 'mix.note', child: textField(_note, 'توضیحات (اختیاری)', lines: 2)),
               const SizedBox(height: 8),
@@ -886,36 +990,11 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
                 ),
               ]),
             ],
-            if (_isEdit) ...<Widget>[
-            Row(children: [
-              Expanded(child: numField(_netWeight, 'وزن نهایی (خالص) — طبق ترازو', required: true, onChanged: () => setState(() {}))),
-              const SizedBox(width: 8),
-              Expanded(child: numField(_waste, 'ضایعات / خاک (کیلو)', hint: '0', onChanged: () => setState(() {}))),
-            ]),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () {
-                  final d = double.parse((_takenSum - (parseNum(_netWeight.text) ?? 0)).toStringAsFixed(3));
-                  _waste.text = d > 0 ? plain(d) : '0';
-                  setState(() {});
-                },
-                icon: const Icon(Icons.balance),
-                label: const Text('ثبت اختلاف به‌عنوان ضایعات'),
-              ),
-            ),
-            _balanceCard(),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: numField(_smallSack, 'عدل کوچک', hint: '0')),
-              const SizedBox(width: 8),
-              Expanded(child: numField(_largeSack, 'عدل بزرگ', hint: '0')),
-              const SizedBox(width: 8),
-              Expanded(child: numField(_ounce, 'انس (اختیاری)', hint: '0')),
-              const SizedBox(width: 8),
-              Expanded(child: numField(_gram, 'گرم (اختیاری)', hint: '0')),
-            ]),
+            if (_isEdit || _oneStep) ...<Widget>[
             WarehousePicker(label: 'انبار لات جدید', value: _warehouseUid, useLast: !_isEdit, onChanged: (v) => _warehouseUid = v),
+            const SizedBox(height: 8),
+            _calcSection(), // v100
+            const SizedBox(height: 8),
             OuncePicker(value: _ounceUid, onChanged: (v) => _ounceUid = v),
             FieldGate(field: 'mix.note', child: textField(_note, 'توضیحات (اختیاری)', lines: 2)),
             const SizedBox(height: 8),
@@ -923,16 +1002,22 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
               if (!_isEdit)
                 OutlinedButton.icon(
                   onPressed: _saving ? null : _saveProcess,
-                  icon: const Icon(Icons.pending_actions),
-                  label: const Text('ذخیره (کوت در جریان)'),
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('ذخیرهٔ پیش‌نویس (بدون برداشت از انبار)'),
                 ),
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
                 icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check),
-                label: Text(_isEdit ? 'ذخیره تغییرات' : 'ثبت در انبار (پایان کوت‌ریزی)'),
+                label: Text(_isEdit ? 'ذخیره تغییرات' : 'ثبت کوت‌ریزی در انبار'),
               ),
+              if (!_isEdit) // v100: روش مرحله‌ای قبلی (خروجی‌ها بعداً در صفحهٔ فرایند) هنوز در دسترس است
+                TextButton.icon(
+                  onPressed: _saving ? null : _startStaged,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('کوت‌ریزی مرحله‌ای (ثبت خروجی‌ها بعداً)'),
+                ),
             ]),
-            ], // v95: if (_isEdit)
+            ], // v95/v100: if (_isEdit || _oneStep)
             const SizedBox(height: 24),
           ]);
         }),

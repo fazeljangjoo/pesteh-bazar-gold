@@ -13,6 +13,7 @@ import 'db.dart';
 import 'live_query.dart';
 import 'lot_cartex_ui.dart' show LotCartexView;
 import 'lot_chain_ui.dart';
+import 'lot_print.dart' show printLotDetails; // v100
 import 'mix_form.dart';
 import 'mix_staged_ui.dart' show showMixOrSeparation; // v95
 import 'orchard_ui.dart';
@@ -57,7 +58,9 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
   // v83: موجود | فروش رفته (واقعاً فروخته) | کوت‌ریزی‌شده | فراوری‌شده (و سایر خروج‌ها) — بر اساس سند واقعی خروج هر لات
   String _seg = 'avail';
   bool get _showSold => _seg != 'avail';
-  static const Map<String, String> _segLabels = <String, String>{'sold': 'فروش رفته', 'kout': 'کوت‌ریزی‌شده', 'proc': 'فراوری‌شده'};
+  // v100: لات‌هایی که (عمدتاً) در کوت رفته‌اند دیگر در انبار فهرست نمی‌شوند؛ فقط لات جدید کوت دیده می‌شود
+  // (ورودی‌هایش در جزئیات و چاپ همان لات کوت). خروج غالب «kout» ⇒ در هیچ بخشی نمی‌آید.
+  static const Map<String, String> _segLabels = <String, String>{'sold': 'فروش رفته', 'proc': 'فراوری‌شده'};
 
   /// خروج غالب لات تمام‌شده: فروش (sale_items) / کوت (mix_sources) / بقیه = فراوری، شکست، برگشت و سایر.
   static String _exitOf(Map<String, dynamic> p) {
@@ -129,7 +132,11 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
               const SizedBox(height: 8),
               infoRow('وزن این قلم (خالص)', '${faNum(net)} کیلو'),
               if (l['waste'] != null && (l['waste'] as num) > 0)
-                infoRow('ضایعات/خاک', '${faNum(l['waste'] as num)} کیلو'),
+                infoRow('کم‌بود / ضایعات', '${faNum(l['waste'] as num)} کیلو'),
+              if (l['waste'] != null && (l['waste'] as num) < 0) // v100
+                infoRow('زیادبود وزن', '${faNum(-(l['waste'] as num))} کیلو'),
+              if (StaffPerms.I.canPriceIn('stock') && l['price'] is num) // v100
+                infoRow('بهای تمام‌شدهٔ هر کیلو', Fmt.money(l['price'] as num)),
               infoRow('مانده فعلی (خالص)', '${faNum(rem)} کیلو'),
               infoRow('گونی کوچک مانده', faNum((l['small_left'] as num?) ?? 0)),
               infoRow('گونی بزرگ مانده', faNum((l['large_left'] as num?) ?? 0)),
@@ -161,6 +168,11 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
                 },
                 icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: const Text('دریافت کارتکس A6'),
+              ),
+              OutlinedButton.icon( // v100
+                onPressed: () => printLotDetails(context, l),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('چاپ مشخصات لات (با لات‌های ورودی)'),
               ),
               if (canUndo)
                 OutlinedButton.icon(
@@ -343,7 +355,7 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
                     return rank(a).compareTo(rank(b));
                   }));
 
-            final totalWaste = mixedAll.fold<double>(0, (a, p) => a + ((p['waste'] as num?) ?? 0).toDouble());
+            final totalWaste = mixedAll.fold<double>(0, (a, p) => a + (((p['waste'] as num?) ?? 0).toDouble().clamp(0, double.infinity))); // v100: زیادبود (منفی) ضایعات نیست
             final children = <Widget>[
               if (openMix.isNotEmpty) // v95: «کوت در جریان» (دیده می‌شود، قابل فروش و استفاده نیست)
                 Card(
@@ -613,6 +625,7 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
       if (codes.isNotEmpty)
         '🔀 ${rem <= 1e-6 ? 'کل موجودی آن' : 'بخشی از آن'} داخل مخلوط/جداسازی ${codes.join('، ')} است (هنوز کامل فروش نرفته)',
       if (isMix && ((l['waste'] as num?) ?? 0) > 0.0005) 'ضایعات/خاک: ${faNum(l['waste'] as num)} کیلو',
+      if (isMix && ((l['waste'] as num?) ?? 0) < -0.0005) 'زیادبود وزن: ${faNum(-(l['waste'] as num))} کیلو', // v100
       if (!sold)
         'گونی مانده: کوچک ${faNum(l['small_left'] as num)} / بزرگ ${faNum(l['large_left'] as num)}'
             '${l['ounce'] != null ? '  •  انس ${faNum(l['ounce'] as num)}' : ''}'
@@ -627,7 +640,7 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
               child: Icon(isSep ? Icons.call_split : Icons.merge_type))
           : null,
       title: Text(sold
-          ? '${faNum(net)} کیلو (خالص)  •  ${_segLabels[_exitOf(l)]}${isMix ? (isSep ? '  •  محصول فراوری/جداسازی' : '  •  مخلوط/کوت') : ''}'
+          ? '${faNum(net)} کیلو (خالص)  •  ${_segLabels[_exitOf(l)] ?? 'کوت‌ریزی‌شده'}${isMix ? (isSep ? '  •  محصول فراوری/جداسازی' : '  •  مخلوط/کوت') : ''}'
           : '${faNum(rem)} کیلو (خالص) مانده${isMix ? (isSep ? '  •  محصول فراوری/جداسازی' : '  •  مخلوط/کوت') : ''}'),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,13 +670,16 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
           ),
         ],
       ),
-      trailing: (StaffPerms.I.can('stock.view') && StaffPerms.I.can('purchases.view') && (l['code'] ?? '').toString().trim().isNotEmpty && !isPendingCode(l['code'] as String?))
-          ? IconButton(
-              tooltip: 'مسیر پسته',
-              icon: const Icon(Icons.timeline),
-              onPressed: () => Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => LotChainScreen(code: l['code'] as String))),
-            )
-          : null,
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
+        // v100: چاپ مشخصات هر لات (لات کوت ⇒ همهٔ ورودی‌ها)
+        IconButton(tooltip: 'چاپ مشخصات لات', icon: const Icon(Icons.print_outlined), onPressed: () => printLotDetails(context, l)),
+        if (StaffPerms.I.can('stock.view') && StaffPerms.I.can('purchases.view') && (l['code'] ?? '').toString().trim().isNotEmpty && !isPendingCode(l['code'] as String?))
+          IconButton(
+            tooltip: 'مسیر پسته',
+            icon: const Icon(Icons.timeline),
+            onPressed: () => Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => LotChainScreen(code: l['code'] as String))),
+          ),
+      ]),
       isThreeLine: lines.length >= 3,
     );
   }

@@ -469,7 +469,10 @@ LotCartexReport lotCartexBuild(
       if (inWs) 'در کارگاه',
       remG > 0 ? 'موجود در انبار' : (sold > 0 ? 'فروش رفته' : 'مانده ندارد'),
     ];
-    sec.overview.add(mk(w: _kg(netG), et: 'overview', el: parts.join(' · '), rem: _kg(remG), sold: _kg(sold), partial: partialRow));
+    // v100: لاتی که تمامش (بیشترش) در کوت رفته در «دید کلی» نمی‌آید؛ فقط لات جدید کوت (با ورودی‌هایش در بخش کوت) دیده می‌شود.
+    final int kotG = (kotOfLot[id] ?? const <int, int>{}).values.fold<int>(0, (int a, int b) => a + b);
+    final bool blendedAway = remG == 0 && kotG > 0 && kotG >= sold;
+    if (!blendedAway) sec.overview.add(mk(w: _kg(netG), et: 'overview', el: parts.join(' · '), rem: _kg(remG), sold: _kg(sold), partial: partialRow));
 
     // «موجود در انبار»: هر لات دارای مانده به‌جز لات کوت و لات‌های ساخته‌شده از فراوری
     if (remG > 0 && !derived) {

@@ -510,7 +510,11 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
   Widget _inCard(int i) {
     final _InRow r = _ins[i];
     // فقط لات‌های رسیده به سرور (شناسهٔ مثبت)
-    final List<Map<String, dynamic>> choices = _lots.values.where((l) => ReturnsHelp.d(l['id']) > 0 && (_avail(ReturnsHelp.d(l['id']).toInt()) > 0.0005 || ReturnsHelp.d(l['id']).toInt() == r.lot)).toList();
+    // v100: لاتی که در ردیف دیگری انتخاب شده در فهرست این ردیف نمی‌آید
+    final Set<int> taken = <int>{for (final _InRow x in _ins) if (!identical(x, r) && x.lot != null) x.lot!};
+    final List<Map<String, dynamic>> choices = _lots.values
+        .where((l) => ReturnsHelp.d(l['id']) > 0 && !taken.contains(ReturnsHelp.d(l['id']).toInt()) && (_avail(ReturnsHelp.d(l['id']).toInt()) > 0.0005 || ReturnsHelp.d(l['id']).toInt() == r.lot))
+        .toList();
     return Card(
       key: ObjectKey(r),
       child: Padding(
@@ -519,7 +523,7 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
           Row(children: <Widget>[
             Expanded(
               child: DropdownButtonFormField<int>(
-                key: ValueKey<String>('in-${identityHashCode(r)}-${choices.length}'),
+                key: ValueKey<String>('in-${identityHashCode(r)}-${choices.length}-${r.lot}'),
                 initialValue: choices.any((l) => ReturnsHelp.d(l['id']).toInt() == r.lot) ? r.lot : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'لات ورودی', border: OutlineInputBorder(), isDense: true),
