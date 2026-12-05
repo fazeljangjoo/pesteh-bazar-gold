@@ -13,6 +13,8 @@ import 'grade_lines_ui.dart';
 import 'fx_local.dart';
 import 'license_service.dart';
 import 'party_field.dart';
+import 'broker_cost_calc.dart' show BrokerCost, SaleCostBreakdown; // v110
+import 'broker_form_section.dart'; // v110
 import 'tax_choice.dart';
 import 'price_table_ui.dart' show PriceSuggestionHint;
 import 'buy_mode_ui.dart' show BuyMode; // v95
@@ -90,7 +92,6 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
   // S35.T35.6d: بلوک مالی (فقط وقتی form.fin_block روشن است). وضعیت مالیاتی از TaxChoiceField می‌آید.
   bool _finOn = false;
   bool _draftOn = false; // S35.T35.9b form.draft
-  bool _hintOn = false; // S35.T35.8 form.profit_hint
   Map<String, String> _whNames = <String, String>{};
   final _finDisc = TextEditingController();
   final _finWb = TextEditingController();
@@ -177,6 +178,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
   String? _taxStatus; // S17.T17.1b (طلایی): null = طبق سال مالی
   final _taxRate = TextEditingController();
   final _transportCost = TextEditingController(); // هزینه حمل‌ونقل / باسکول (اختیاری)
+  final BrokerFormCtl _broker = BrokerFormCtl(); // v110: دلال و کمیسیون فروش (اختیاری)
   String? _saleWh; // S01: انبار برداشت (فقط وقتی قلم در چند انبار است)
 
   bool get _isEdit => widget.editSaleId != null;
@@ -208,6 +210,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
           'note': _note.text.trim(),
           'labor': MoneyField.stored(_laborCost),
           'transport': MoneyField.stored(_transportCost),
+          if (_broker.snapshot().isNotEmpty) 'broker': _broker.snapshot(), // v110
         },
       };
 
@@ -238,6 +241,10 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     _note.text = t(f['note']);
     if (f['labor'] is num) MoneyField.setStored(_laborCost, f['labor'] as num);
     if (f['transport'] is num) MoneyField.setStored(_transportCost, f['transport'] as num);
+    if (f['broker'] is Map) { // v110: پیش‌نویس ⇒ فروش تازه، دلال ارسال شود
+      _broker.loadFrom(Map<String, dynamic>.from(f['broker'] as Map<dynamic, dynamic>));
+      if (_broker.on) _broker.dirty = true;
+    }
     final Object? lot = f['lot'];
     return lot is num ? lot.toInt() : int.tryParse('${lot ?? ''}');
   }
@@ -305,6 +312,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     _laborCost.dispose();
     _taxRate.dispose();
     _transportCost.dispose();
+    _broker.dispose(); // v110
     super.dispose();
   }
 
@@ -350,6 +358,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     if (fd is num && fd > 0) MoneyField.setStored(_finDisc, fd);
     if (fw is num && fw > 0) MoneyField.setStored(_finWb, fw);
     _finPayer = sale['side_cost_payer'] == 'party' ? 'party' : 'us';
+    _broker.loadFrom(sale); // v110
       }
     } else {
       l = await AppDb.I.lots();
@@ -406,7 +415,6 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     setState(() {
       _gradesOn = gOn;
       _priceTableOn = ptOn;
-      _hintOn = hintOn;
       _whNames = whNames;
       if (gl.isNotEmpty) _gc.loadFrom(gl);
       _weighOn = on;
@@ -477,6 +485,11 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
         snack(context, pe);
         return;
       }
+    }
+    final String? brokerErr = _priceShown ? _broker.validate() : null; // v110
+    if (brokerErr != null) {
+      snack(context, brokerErr);
+      return;
     }
     final price = _priceVal;
     final bool keepPrice = _isEdit && !_priceEditable; // v89: ویرایش بدون دسترسی فی ⇒ سرور فی ذخیره‌شده را نگه می‌دارد
@@ -549,6 +562,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
       'note': _note.text.trim().isEmpty ? null : _note.text.trim(),
       'labor_cost': MoneyField.stored(_laborCost),
       'transport_cost': MoneyField.stored(_transportCost),
+      if (_priceShown) ..._broker.fields(), // v110: دلال و کمیسیون (فقط اگر تغییر کرده؛ کارکن بدون قیمت هرگز نمی‌فرستد)
       if (_finOn) ...<String, dynamic>{ // S35.T35.6d: server applies only when form.fin_block is on
         'discount_amount': MoneyField.stored(_finDisc) ?? 0,
         'weighbridge_cost': MoneyField.stored(_finWb) ?? 0,
@@ -584,6 +598,7 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
         if (saleData['weighbridge_cost'] != null) MapEntry<String, String>('هزینه باسکول', Fmt.money(saleData['weighbridge_cost'] as num)),
         if (saleData['labor_cost'] != null) MapEntry<String, String>('هزینه کارگر', Fmt.money(saleData['labor_cost'] as num)),
         if (saleData['transport_cost'] != null) MapEntry<String, String>('حمل‌ونقل', Fmt.money(saleData['transport_cost'] as num)),
+        if (_priceShown && _broker.activePerKg > 0) MapEntry<String, String>('دلال (${_broker.name.text.trim()})', '${Fmt.money(_broker.activePerKg)} هر کیلو'), // v110
         MapEntry<String, String>('وضعیت مالیاتی', '${saleData['tax_status'] ?? 'بدون مالیات'}'),
       ]);
       if (!okSum || !mounted) return;
@@ -729,10 +744,10 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
           numField(_gramCtl, 'گرم پسته (از انبار؛ قابل ویرایش)', gap: g, onChanged: _changed), // v96: در همان شبکهٔ فیلدها
         KeyedSubtree(
             key: const ValueKey('laborCost'),
-            child: FieldGate(field: 'sale.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر (اختیاری)', gap: g))),
+            child: FieldGate(field: 'sale.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر (اختیاری)', gap: g, onChanged: _changed))),
         KeyedSubtree(
             key: const ValueKey('transportCost'),
-            child: FieldGate(field: 'sale.costs', child: MoneyField(controller: _transportCost, label: 'حمل‌ونقل / باسکول (اختیاری)', gap: g))),
+            child: FieldGate(field: 'sale.costs', child: MoneyField(controller: _transportCost, label: 'حمل‌ونقل / باسکول (اختیاری)', gap: g, onChanged: _changed))),
         if (_finOn) ...[
           FieldGate(field: 'sale.fin', child: MoneyField(controller: _finDisc, label: 'تخفیف — اختیاری', gap: g)),
           FieldGate(field: 'sale.fin', child: MoneyField(controller: _finWb, label: 'هزینهٔ باسکول — اختیاری', gap: g)),
@@ -762,7 +777,9 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
       if (lot != null && _priceEditable && _priceTableOn && !_fxc.active && !_useGrades)
         PriceSuggestionHint(
             typeName: '${lot['type_name']}', ounceUid: lot['ounce_uid'] as String?, onAccept: (num v) { MoneyField.setStored(_price, v); _changed(); }), // S35.T35.4
-      if (lot != null && _priceShown && _hintOn) _profitHint(lot), // S35.T35.8
+      // v110: دلال و کمیسیون + ریز بهای تمام‌شده و سود (فقط مالک و کارکنِ دارای دسترسی قیمت فروش)
+      if (_priceShown) KeyedSubtree(key: const ValueKey('broker'), child: BrokerFormSection(ctl: _broker, netKg: _net, isSale: true, onChanged: _changed)),
+      if (lot != null && _priceShown && _net > 0) _costBreakdown(lot),
       if (lot != null && _priceShown && _gradesOn && !_fxc.active) FieldGate(field: 'sale.price', child: GradeLinesEditor(c: _gc, netKg: _net, onChanged: _changed)), // S35.T35.3b
       if (_finOn && widget.editSaleId != null) FinBlockCard(docType: 'sale', docId: widget.editSaleId),
     ]));
@@ -770,45 +787,42 @@ class _SaleFormState extends State<SaleForm> with EditGuard<SaleForm> {
     return w;
   }
 
-  /// S35.T35.8: cost per kg of a lot = (price x net + labor + transport) / net (same basis as margin.php pb_pl_lot).
-  /// null for mixed/processed lots (cost lives in stock_moves on the server). Read-only hint, never blocks.
-  double? _lotCostPerKg(Map<String, dynamic> lot) {
-    if ((lot['is_mix'] as num?)?.toInt() != 0) return null;
-    final double net = (lot['net_weight'] as num?)?.toDouble() ?? 0;
-    if (net <= 0) return null;
-    final double price = (lot['price'] as num?)?.toDouble() ?? 0;
-    final double labor = (lot['labor_cost'] as num?)?.toDouble() ?? 0;
-    final double transport = (lot['transport_cost'] as num?)?.toDouble() ?? 0;
-    return (price * net + labor + transport) / net;
-  }
-
-  Widget _profitHint(Map<String, dynamic> lot) {
-    final double? cost = _lotCostPerKg(lot);
-    if (cost == null) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: 12),
-        child: Text('بهای تمام‌شده این پسته در اینجا قابل نمایش نیست.', style: TextStyle(color: Colors.black54)),
-      );
-    }
-    final double price = _priceVal;
-    final bool hasPrice = price > 0;
-    final double margin = price - cost;
-    final bool loss = hasPrice && margin < 0;
+  /// v110: ریز بهای تمام‌شده و سود فروش (S35.T35.8 «سود تقریبی» را جایگزین می‌کند؛ همیشه برای مالک و کارکنِ دارای قیمت فروش).
+  /// بهای خرید هر کیلوی پستهٔ فروخته‌شده = فی + کمیسیون خرید + (کارگری + حمل خرید) ÷ وزن (کوت/فراوری: فی ذخیره‌شده = بهای کامل سرور)؛
+  /// + کمیسیون فروش هر کیلو + (کارگری + حمل + باسکولِ سهم ما) ÷ وزن فروش = بهای کامل. سود = فی فروش − بهای کامل.
+  /// همان اعداد سند حسابداری: بهای کالای فروش‌رفته + هزینه‌های فروش (دلالی، کارگری، حمل).
+  Widget _costBreakdown(Map<String, dynamic> lot) {
+    final double wbOurs = (_finOn && _finPayer == 'us') ? (MoneyField.stored(_finWb) ?? 0).toDouble() : 0;
+    final SaleCostBreakdown b = SaleCostBreakdown.compute(
+      kg: _net,
+      lotCostPerKg: BrokerCost.lotCostPerKg(lot),
+      salePricePerKg: _priceVal,
+      commissionPerKg: _broker.activePerKg,
+      labor: (MoneyField.stored(_laborCost) ?? 0).toDouble(),
+      transport: (MoneyField.stored(_transportCost) ?? 0).toDouble(),
+      weighbridgeOurs: wbOurs,
+    );
+    final bool hasPrice = b.salePricePerKg > 0;
+    final double? profit = b.profitPerKg;
+    final bool loss = hasPrice && profit != null && profit < 0;
     final Color c = loss ? Colors.red.shade800 : Colors.black87;
+    final bool provisional = (lot['mix_status'] != null && lot['mix_status'] != 'closed');
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Container(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: loss ? Colors.red.shade50 : Colors.black.withOpacity(0.04),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-          Text('بهای تمام‌شده هر کیلو: ${Fmt.money(cost)}', style: TextStyle(color: c)),
-          if (hasPrice)
-            Text('سود تقریبی هر کیلو: ${Fmt.money(margin)}  •  حاشیه ${faNum(margin * 100 / price, dec: 1)}٪', style: TextStyle(color: c)),
-          if (loss)
-            Text('هشدار: فی فروش کمتر از بهای تمام‌شده است.', style: TextStyle(color: c, fontWeight: FontWeight.bold)),
+        decoration: BoxDecoration(color: loss ? Colors.red.shade50 : Colors.black.withOpacity(0.04), borderRadius: BorderRadius.circular(8)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+          Text('بهای تمام‌شده و سود این فروش', style: TextStyle(fontWeight: FontWeight.bold, color: c)),
+          infoRow('بهای خرید هر کیلو (پستهٔ فروخته‌شده)', b.purchaseCostPerKg == null ? 'نامعلوم' : '${Fmt.money(b.purchaseCostPerKg!)}${provisional ? ' (موقت)' : ''}'),
+          infoRow('کمیسیون دلال هر کیلو', Fmt.money(b.commissionPerKg)),
+          infoRow(wbOurs > 0 ? 'کارگری، حمل و باسکول هر کیلو' : 'کارگری و حمل هر کیلو', Fmt.money(b.laborTransportPerKg)),
+          if (b.totalCostPerKg != null) infoRow('بهای تمام‌شدهٔ کامل هر کیلو', Fmt.money(b.totalCostPerKg!)),
+          if (hasPrice) infoRow('فی فروش هر کیلو', Fmt.money(b.salePricePerKg)),
+          if (hasPrice && profit != null) infoRow('سود هر کیلو', '${Fmt.money(profit)}  •  ${faNum(b.marginPct ?? 0, dec: 1)}٪', valueColor: c),
+          if (hasPrice && b.totalProfit != null) infoRow('سود کل (${faNum(b.kg)} کیلو)', Fmt.money(b.totalProfit!), valueColor: c),
+          if (b.purchaseCostPerKg == null) const Text('بهای خرید این پسته (امانی) اینجا معلوم نیست؛ سود از تسویهٔ امانی حساب می‌شود.', style: TextStyle(color: Colors.black54)),
+          if (loss) Text('هشدار: فی فروش کمتر از بهای تمام‌شدهٔ کامل است.', style: TextStyle(color: c, fontWeight: FontWeight.bold)),
         ]),
       ),
     );

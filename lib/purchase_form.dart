@@ -20,6 +20,8 @@ import 'grade_lines_ui.dart';
 import 'fx_local.dart';
 import 'license_service.dart';
 import 'party_field.dart';
+import 'broker_cost_calc.dart' show BrokerCost; // v110
+import 'broker_form_section.dart'; // v110
 import 'price_table_ui.dart' show PriceSuggestionHint;
 import 'tax_choice.dart';
 import 'fmt.dart' show Fmt, MoneyField;
@@ -120,8 +122,29 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
   String? _taxStatus; // S17.T17.1b (طلایی): null = طبق سال مالی
   final _taxRate = TextEditingController();
   final _transportCost = TextEditingController(); // هزینه حمل‌ونقل / باسکول (اختیاری)
+  final BrokerFormCtl _broker = BrokerFormCtl(); // v110: دلال و کمیسیون (اختیاری)
 
   bool get _isEdit => widget.existing != null;
+
+  /// v110: بهای تمام‌شدهٔ هر کیلو = فی + کمیسیون هر کیلو + (کارگری + حمل) ÷ وزن خالص (همان بهای انبار/کوت/فراوری/کارتکس سرور)
+  Widget _costPreview(BuildContext context) {
+    final double price = _priceVal;
+    final double labor = (MoneyField.stored(_laborCost) ?? 0).toDouble();
+    final double transport = (MoneyField.stored(_transportCost) ?? 0).toDouble();
+    final double cpk = BrokerCost.purchasePreview(price: price, net: _net, labor: labor, transport: transport, commissionPerKg: _broker.activePerKg);
+    if (cpk == price) return const SizedBox.shrink(); // هزینهٔ جانبی ندارد ⇒ همان فی
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: Colors.black.withOpacity(0.04), borderRadius: BorderRadius.circular(8)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+        infoRow('فی خرید هر کیلو', Fmt.money(price)),
+        if (_broker.activePerKg > 0) infoRow('کمیسیون دلال هر کیلو', Fmt.money(_broker.activePerKg)),
+        if (labor + transport > 0) infoRow('کارگری و حمل هر کیلو', Fmt.money((labor + transport) / _net)),
+        infoRow('بهای تمام‌شدهٔ هر کیلو', Fmt.money(cpk)),
+      ]),
+    );
+  }
 
   DateTime _date = DateTime.now(); // v91: تاریخ خرید (پیش‌فرض امروز؛ در ویرایش/پیش‌نویس تاریخ ذخیره‌شده)
 
@@ -195,6 +218,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     // v87: ترک فرم وسط کار (بدون ثبت) ⇒ ذخیرهٔ خودکار پیش‌نویس تا اطلاعات وارد‌شده نپرد
     if (widget.existing == null && !_done && _hasInput) DocDraftsLocal.autosave('purchase', _draftTitle, _draftData());
     _pp.dispose();
+    _broker.dispose(); // v110
     _fxc.dispose();
     _finDisc.dispose();
     _finWb.dispose();
@@ -259,6 +283,8 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     _taxStatus = e['tax_status'] as String?;
     _taxRate.text = taxRateTextFromMilli(e['tax_rate_milli']);
     MoneyField.setStored(_transportCost, e['transport_cost'] as num?);
+    _broker.loadFrom(e); // v110
+    if (widget.existing == null && _broker.on) _broker.dirty = true; // پیش‌نویس ⇒ خرید تازه: دلالِ پیش‌نویس ارسال شود
       final specs = AppDb.decodeCustomSpecs(e['custom_specs'] as String?);
       for (final s in specs) {
         final row = _CustomSpecRow();
@@ -524,6 +550,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
         'note': _note.text.trim().isEmpty ? null : _note.text.trim(),
         'labor_cost': MoneyField.stored(_laborCost),
         'transport_cost': MoneyField.stored(_transportCost),
+        ..._broker.snapshot(), // v110
         'date': _dateIso,
       };
 
@@ -546,6 +573,11 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     if (draft) return _saveDraft(); // v87: پیش‌نویس بدون اعتبارسنجی
     if (!_form.currentState!.validate()) return;
 
+    final String? brokerErr = _priceShown ? _broker.validate() : null; // v110
+    if (brokerErr != null) {
+      snack(context, brokerErr);
+      return;
+    }
     if (_locked) {
       // فقط فی، فروشنده، عکس و توضیحات قابل ویرایش است (چون بخشی از این خرید فروخته شده)
       setState(() => _saving = true);
@@ -556,6 +588,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
         'note': _note.text.trim().isEmpty ? null : _note.text.trim(),
         'labor_cost': MoneyField.stored(_laborCost),
         'transport_cost': MoneyField.stored(_transportCost),
+        if (_priceShown) ..._broker.fields(), // v110
       };
       final okLocked = await saveConfirmed(
         context,
@@ -671,6 +704,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
       'note': _note.text.trim().isEmpty ? null : _note.text.trim(),
         'labor_cost': MoneyField.stored(_laborCost),
         'transport_cost': MoneyField.stored(_transportCost),
+      if (_priceShown) ..._broker.fields(), // v110: دلال و کمیسیون (فقط اگر تغییر کرده؛ کارکن بدون قیمت هرگز نمی‌فرستد)
       if (taxChoiceAvailable()) 'tax_status': _taxStatus,
       if (taxChoiceAvailable()) 'tax_rate_milli': _taxStatus == 'taxable' ? taxRateMilliFromText(_taxRate.text) : null,
     };
@@ -699,6 +733,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
         if (data['weighbridge_cost'] != null) MapEntry<String, String>('هزینه باسکول', Fmt.money(data['weighbridge_cost'] as num)),
         if (data['labor_cost'] != null) MapEntry<String, String>('هزینه کارگر', Fmt.money(data['labor_cost'] as num)),
         if (data['transport_cost'] != null) MapEntry<String, String>('حمل‌ونقل', Fmt.money(data['transport_cost'] as num)),
+        if (_priceShown && _broker.activePerKg > 0) MapEntry<String, String>('دلال (${_broker.name.text.trim()})', '${Fmt.money(_broker.activePerKg)} هر کیلو'), // v110
         MapEntry<String, String>('وضعیت مالیاتی', '${data['tax_status'] ?? 'بدون مالیات'}'),
       ]);
       if (!okSum || !mounted) return;
@@ -943,8 +978,8 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
           FormGrid(gap: 12, children: [
             if (_priceShown && !_fxc.active && !_useGrades && !StaffPerms.I.fieldEditable('purchase.pct')) // v87: فی زیر «روش خرید» (درصدها قفل/پنهان ⇒ همین‌جا) · v89: بی‌دسترسی قیمت ⇒ نمی‌آید؛ خالی ⇒ منتظر فی
               FieldGate(field: 'purchase.price', child: locked(MoneyField(controller: _price, label: _pp.priceLabel(pricedRows: _pp.pricing) /* v85 */, gap: g, onChanged: () => setState(() {})))),
-            FieldGate(field: 'purchase.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر — اختیاری', hint: 'اگر وارد شود از سود این پسته کم می‌شود', gap: g)),
-            FieldGate(field: 'purchase.costs', child: MoneyField(controller: _transportCost, label: 'هزینه حمل‌ونقل / باسکول — اختیاری', hint: 'اگر وارد شود از سود این پسته کم می‌شود', gap: g)),
+            FieldGate(field: 'purchase.costs', child: MoneyField(controller: _laborCost, label: 'هزینه کارگر — اختیاری', hint: 'اگر وارد شود از سود این پسته کم می‌شود', gap: g, onChanged: () => setState(() {}))),
+            FieldGate(field: 'purchase.costs', child: MoneyField(controller: _transportCost, label: 'هزینه حمل‌ونقل / باسکول — اختیاری', hint: 'اگر وارد شود از سود این پسته کم می‌شود', gap: g, onChanged: () => setState(() {}))),
             if (_finOn && _priceShown) ...[
               MoneyField(controller: _finDisc, label: 'تخفیف — اختیاری', gap: g),
               MoneyField(controller: _finWb, label: 'هزینهٔ باسکول — اختیاری', gap: g),
@@ -964,6 +999,9 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
             if (!_fx && _priceShown) FormSpan(span: 2, child: locked(fxLockedField('خرید به ارز'))),
             if (_priceShown) FormSpan(child: FieldGate(field: 'purchase.price', child: TaxChoiceField(status: _taxStatus, rate: _taxRate, onChanged: (String? v) => setState(() => _taxStatus = v)))),
           ]),
+          // v110: دلال و کمیسیون + بهای تمام‌شدهٔ هر کیلو (فقط با دسترسی قیمت خرید)
+          if (_priceShown) BrokerFormSection(ctl: _broker, netKg: _net, isSale: false, onChanged: () => setState(() {})),
+          if (_priceShown && _net > 0) _costPreview(context),
           if (_priceEditable && _priceTableOn && !_fxc.active && !_useGrades)
             locked(PriceSuggestionHint(
                 typeName: _suggestTypeName, ounceUid: _ounceUid, onAccept: (num v) => setState(() => MoneyField.setStored(_price, v)))), // S35.T35.4

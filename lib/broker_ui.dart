@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'broker_cost_calc.dart' show brokerCalc;
 import 'db.dart';
 import 'fmt.dart' show Fmt, MoneyField;
 import 'pdf_output.dart';
@@ -21,11 +22,7 @@ const Map<String, String> kBrokerBasisLabels = <String, String>{
 };
 const Map<String, String> kBrokerPayerLabels = <String, String>{'us': 'ما می‌پردازیم', 'counterparty': 'طرف مقابل می‌پردازد'};
 
-int brokerCalc(String basis, double value, double kg, double price) {
-  if (basis == 'percent') return (kg * price * value / 100.0).round();
-  if (basis == 'per_kg') return (kg * value).round();
-  return value.round();
-}
+// v110: brokerCalc به broker_cost_calc.dart منتقل شد (فرم‌های خرید/فروش و آینهٔ محلی هم استفاده می‌کنند)
 
 /// «مشخصات پرداخت» ← uid؛ فقط بعد از خطای شبکه نگه داشته می‌شود (جلوگیری از ثبت دوبارهٔ پرداخت اجراشده‌ی بی‌پاسخ)
 final Map<String, String> _bpPendingUid = <String, String>{};

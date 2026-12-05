@@ -248,15 +248,23 @@ String faUsd(num v, {int dec = 2}) => '${faNum(v, dec: dec)} دلار';
 
 double _numOf(dynamic v) => (v as num?)?.toDouble() ?? 0;
 
-/// هزینهٔ جانبیِ هر کیلو از یک خرید (کارگر + حمل‌ونقل/باسکولِ ثبت‌شده در خرید ÷ وزن خالص همان خرید)
+/// v110: کمیسیون دلالی که ما پرداخت می‌کنیم (broker_payer = us)؛ کلید نبود ⇒ صفر. مقدار رشته‌ای سرور هم پذیرفته می‌شود.
+double _brokerUsOf(Map<String, dynamic> m, String amountKey, String payerKey) {
+  final dynamic v = m[amountKey];
+  if (v == null || '${m[payerKey] ?? 'us'}' != 'us') return 0;
+  return v is num ? v.toDouble() : (double.tryParse('$v') ?? 0);
+}
+
+/// هزینهٔ جانبیِ هر کیلو از یک خرید (کارگر + حمل‌ونقل/باسکول + کمیسیون دلالِ خرید (v110) ÷ وزن خالص همان خرید)
 double purchaseExtraPerKg(Map<String, dynamic> item) {
   final net = _numOf(item['p_net_weight']);
   if (net <= 0) return 0;
-  return (_numOf(item['p_labor_cost']) + _numOf(item['p_transport_cost'])) / net;
+  return (_numOf(item['p_labor_cost']) + _numOf(item['p_transport_cost']) + _brokerUsOf(item, 'p_broker_amount', 'p_broker_payer')) / net;
 }
 
-/// هزینهٔ جانبیِ ثبت‌شده در خودِ فروش (کارگر + حمل‌ونقل/باسکول)
-double saleExtraCosts(Map<String, dynamic> sale) => _numOf(sale['labor_cost']) + _numOf(sale['transport_cost']);
+/// هزینهٔ جانبیِ ثبت‌شده در خودِ فروش (کارگر + حمل‌ونقل/باسکول + کمیسیون دلالِ فروش (v110))
+double saleExtraCosts(Map<String, dynamic> sale) =>
+    _numOf(sale['labor_cost']) + _numOf(sale['transport_cost']) + _brokerUsOf(sale, 'broker_amount', 'broker_payer');
 
 /// بهای تمام‌شدهٔ اقلامِ یک فروش به تومان: (فی خرید + هزینهٔ جانبیِ خرید به‌ازای کیلو) × وزن
 double saleItemsCost(Map<String, dynamic> sale) {

@@ -400,7 +400,7 @@ class OfflineDocs {
     final StringBuffer sql = StringBuffer(
         'SELECT r.id AS return_id, r.number AS number, r.date AS date, i.sale_id AS sale_id, i.lot_id AS lot_id, i.kg AS kg, i.unit_price AS unit_price, '
         'pu.code AS code, pu.type_name AS type_name, pu.base_type AS base_type, pu.labor_cost AS p_labor_cost, pu.transport_cost AS p_transport_cost, '
-        'pu.net_weight AS p_net_weight, ${consCostSql("COALESCE((SELECT si2.item_price FROM sale_items si2 WHERE si2.sale_id=i.sale_id AND si2.purchase_id=i.lot_id LIMIT 1), s.price)", p: 'pu')} AS cost_price, '
+        'pu.net_weight AS p_net_weight, pu.broker_amount AS p_broker_amount, pu.broker_payer AS p_broker_payer, ${consCostSql("COALESCE((SELECT si2.item_price FROM sale_items si2 WHERE si2.sale_id=i.sale_id AND si2.purchase_id=i.lot_id LIMIT 1), s.price)", p: 'pu')} AS cost_price, '
         'pu.price_usd AS cost_price_usd, c.name AS category_name, s.usd_rate AS usd_rate, s.date AS sale_date, ${consPurchaseDateSql(p: 'pu')} AS purchase_date '
         'FROM sale_returns r JOIN sale_return_items i ON i.return_id=r.id JOIN purchases pu ON pu.id=i.lot_id '
         'LEFT JOIN categories c ON c.id=pu.category_id LEFT JOIN sales s ON s.id=i.sale_id WHERE 1=1');
@@ -419,7 +419,7 @@ class OfflineDocs {
     for (final Map<String, Object?> r in await d.rawQuery(sql.toString(), args)) {
       if (code.isNotEmpty && !'${r['code'] ?? ''}'.toLowerCase().contains(code)) continue;
       final double net = _d(r['p_net_weight']);
-      final double extra = net > 0 ? (_d(r['p_labor_cost']) + _d(r['p_transport_cost'])) / net : 0.0;
+      final double extra = net > 0 ? (_d(r['p_labor_cost']) + _d(r['p_transport_cost']) + ('${r['p_broker_payer'] ?? 'us'}' == 'us' ? _d(r['p_broker_amount']) : 0.0)) / net : 0.0;
       out.add(<String, dynamic>{
         'return_id': _i(r['return_id']), 'number': _i(r['number']), 'date': '${r['date']}',
         'sale_id': _i(r['sale_id']), 'lot_id': _i(r['lot_id']),

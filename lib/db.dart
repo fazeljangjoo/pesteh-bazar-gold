@@ -12,6 +12,7 @@ import 'db_crypto.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'barcode_utils.dart';
+import 'broker_cost_calc.dart' show BrokerCost; // v110
 import 'code_kind.dart' show codeLetterForCategoryName, mixGroupKeys; // T2: حرف کد مثل سرور
 import 'entity_store.dart';
 import 'money_unit.dart'; // S29.T29.3
@@ -46,6 +47,7 @@ const List<(String, List<String>)> _kSnapshot = [
       'discount_amount', 'weighbridge_cost', 'side_cost_payer', 'taxable', // S35.T35.6b
       'stock_hold', // v89: خرید بی‌فی (بیرون از موجودی تا ثبت فی)
       'mix_status', 'mix_cost_per_kg', 'mix_parent_id', 'mix_kind', 'mix_extra_cost', // v95: کوت‌ریزی مرحله‌ای · v96: جداسازی مرحله‌ای
+      'broker_name', 'broker_basis', 'broker_value', 'broker_amount', 'broker_payer', // v110: دلال و کمیسیون (سرور قدیمی نمی‌فرستد ⇒ null)
       'edit_version' // فاز ۳: نسخهٔ سرور برای base_version (همزمانی)
     ]
   ),
@@ -74,6 +76,7 @@ const List<(String, List<String>)> _kSnapshot = [
       'labor_cost', 'transport_cost', 'tax_status', 'tax_rate_milli',
       'gross_kg', 'tare_kg', 'quality_deduct_kg', 'weigh_ticket_no', 'vehicle_plate', 'driver_name', // S35.T35.2
       'discount_amount', 'weighbridge_cost', 'side_cost_payer', 'taxable', // S35.T35.6b
+      'broker_name', 'broker_basis', 'broker_value', 'broker_amount', 'broker_payer', // v110
       'edit_version' // فاز ۳
     ]
   ),
@@ -158,6 +161,7 @@ const Set<String> _kRealCols = {
   'kg', 'unit_price', 'refund_amount', 'discount', 'tax_amount', 'gross_kg', 'tare_kg', 'quality_deduct_kg',
   'credit_used', 'commission_value', 'agreed_price', // S36
   'mix_cost_per_kg', 'mix_extra_cost', // v95 · v96
+  'broker_value', 'broker_amount', // v110
 };
 const Set<String> _kIntCols = {
   'id', 'category_id', 'mix_purchase_id', 'source_purchase_id', 'purchase_id', 'payment_id', 'sale_id',
@@ -165,12 +169,19 @@ const Set<String> _kIntCols = {
   'mix_parent_id', // v95
 };
 
+/// v110: بهای تمام‌شدهٔ هر کیلوی لات (alias `p`) = همان PB_BROKER_COST_SQL سرور: فی + کمیسیون خرید به حساب ما ÷ وزن
+/// + (کارگری + حمل) ÷ وزن برای خرید عادی. کوت/جداسازی/فراوری هزینه‌ها را داخل فی خودشان دارند.
+const String kLotCostSql = "(p.price + COALESCE(CASE WHEN p.broker_payer='us' THEN p.broker_amount / NULLIF(p.net_weight,0) END, 0)"
+    " + COALESCE(CASE WHEN COALESCE(p.is_mix,0)=0 THEN (COALESCE(p.labor_cost,0) + COALESCE(p.transport_cost,0)) / NULLIF(p.net_weight,0) END, 0))";
+
 /// ستون‌های خرید برای لیست‌ها: عکس (base64 سنگین) عمداً انتخاب نمی‌شود؛ فقط has_photo.
 const String _pSel = 'p.id, p.code, p.category_id, p.type_name, p.date, p.ounce, p.price, p.total_weight, '
     'p.small_sack_count, p.large_sack_count, p.small_sacks_remaining, p.large_sacks_remaining, '
     'p.net_weight, p.remaining, p.gram, p.pct_dombest, '
     'p.pct_tuchin, p.pct_crooked, p.pct_khandan, p.custom_specs, p.seller, p.note, p.is_mix, '
-    'p.usd_rate, p.price_usd, p.ccy, p.fx_rate, p.price_ccy, p.fx_rate_source, p.waste, p.base_type, p.labor_cost, p.transport_cost, p.warehouse_uid, p.ounce_uid, p.created_at, p.ord, p.stock_hold, p.mix_status, p.mix_parent_id, (p.photo IS NOT NULL OR p.photo_pending = 1) AS has_photo';
+    'p.usd_rate, p.price_usd, p.ccy, p.fx_rate, p.price_ccy, p.fx_rate_source, p.waste, p.base_type, p.labor_cost, p.transport_cost, p.warehouse_uid, p.ounce_uid, p.created_at, p.ord, p.stock_hold, p.mix_status, p.mix_parent_id, '
+    'p.broker_name, p.broker_basis, p.broker_value, p.broker_amount, p.broker_payer, ' // v110
+    '(p.photo IS NOT NULL OR p.photo_pending = 1) AS has_photo';
 
 class _SaleV {
   final Map<String, dynamic> row;
@@ -238,6 +249,7 @@ class AppDb {
     try { await addV92LoanCols(d); } catch (_) {} // v92 فاز ج
     try { await addV93Cols(d); } catch (_) {} // v93
     try { await addV95Cols(d); } catch (_) {} // v95
+    try { await addV110BrokerCols(d); } catch (_) {} // v110
     moneyUnit = await MoneyUnit.localUnit(d);
     try { await Fmt.loadFrom(d); } catch (_) {} // S35.T35.11: display unit / digits (meta table may be absent on first open)
     return d;
@@ -453,6 +465,22 @@ class AppDb {
       try {
         await d.execute('ALTER TABLE purchases ADD COLUMN $c $type');
       } catch (_) {/* همزمان ساخته شد */}
+    }
+  }
+
+  /// v110: دلال و کمیسیون روی خرید و فروش (نام، مبنا، مقدار، مبلغ، پرداخت‌کننده) — بررسی در هر باز شدن؛ بدون افزایش schemaVersion
+  static Future<void> addV110BrokerCols(DatabaseExecutor d) async {
+    for (final String tbl in const <String>['purchases', 'sales']) {
+      final List<Map<String, Object?>> info = await d.rawQuery('PRAGMA table_info($tbl)');
+      if (info.isEmpty) continue;
+      for (final (String c, String type) in const <(String, String)>[
+        ('broker_name', 'TEXT'), ('broker_basis', 'TEXT'), ('broker_value', 'REAL'), ('broker_amount', 'REAL'), ('broker_payer', 'TEXT')
+      ]) {
+        if (info.any((Map<String, Object?> r) => r['name'] == c)) continue;
+        try {
+          await d.execute('ALTER TABLE $tbl ADD COLUMN $c $type');
+        } catch (_) {/* همزمان ساخته شد */}
+      }
     }
   }
 
@@ -886,6 +914,7 @@ class AppDb {
     await addV92LoanCols(d); // v92 فاز ج
     await addV93Cols(d); // v93
     await addV95Cols(d); // v95
+    await addV110BrokerCols(d); // v110
     await _createIndexes(d);
     // نکته: دسته‌ها و انواع پیش‌فرض را سرور می‌سازد (bootstrap) و هنگام ورود دریافت می‌شوند.
   }
@@ -1977,6 +2006,8 @@ class AppDb {
     late int id;
     await _write((d) => d.transaction((t) async {
           final v = _purchaseValues(p);
+          final bool broker = p.containsKey('broker_name'); // v110: فقط وقتی فرم بخش دلال را فرستاده
+          if (broker) v.addAll(BrokerCost.localCols(p, (v['net_weight'] as num).toDouble(), ((v['price'] as num?) ?? 0).toDouble()));
           final photo = _cleanPhoto(p['photo']);
           id = await _tempId(t, 'purchases');
           final ord = await _nextOrd(t, 'purchases');
@@ -1996,6 +2027,7 @@ class AppDb {
             'ord': ord,
           });
           final payload = _purchasePayload(v);
+          if (broker) payload.addAll(BrokerCost.payload(v)); // v110
           if (photo != null) payload['photo'] = photo;
           final List<Map<String, dynamic>>? gl = _gradePayload(p['grade_lines']); // S35.T35.3b
           if (gl != null) payload['grade_lines'] = gl;
@@ -2022,6 +2054,12 @@ class AppDb {
       cur.forEach((k, v) => merged[k] = v);
       p.forEach((k, v) => merged[k] = v);
       final v = _purchaseValues(merged);
+      // v110: آینهٔ محلی مبلغ کمیسیون را با وزن/فی تازه دوباره حساب می‌کند (مثل pb_broker_apply)؛
+      // ولی کلیدهای دلال فقط وقتی به سرور می‌رود که فرم بخش دلال را فرستاده باشد (غایب = بدون تغییر روی سرور)
+      final bool brokerSent = p.containsKey('broker_name');
+      if (brokerSent || BrokerCost.has(merged)) {
+        v.addAll(BrokerCost.localCols(merged, (v['net_weight'] as num).toDouble(), ((v['price'] as num?) ?? 0).toDouble()));
+      }
       // سرور در ویرایش «بدون انبار» را «بدون تغییر» می‌داند (فقط warehouse_uid رشته‌ای فرستاده می‌شود)؛ آینهٔ محلی هم همان‌طور
       if (v.containsKey('warehouse_uid') && v['warehouse_uid'] == null && cur['warehouse_uid'] != null) {
         v['warehouse_uid'] = cur['warehouse_uid'];
@@ -2060,6 +2098,7 @@ class AppDb {
       }
       await t.update('purchases', upd, where: 'id=?', whereArgs: [id]);
       final payload = _purchasePayload(v);
+      if (brokerSent) payload.addAll(BrokerCost.payload(v)); // v110
       payload['id'] = id;
       if (photoChanged) payload['photo'] = photo;
       final List<Map<String, dynamic>>? gl = _gradePayload(p['grade_lines']); // S35.T35.3b
@@ -2080,7 +2119,7 @@ class AppDb {
       final int mid = (m['id'] as num).toInt();
       final mr = await t.query('purchases', columns: ['net_weight', 'waste'], where: 'id=?', whereArgs: [mid]);
       if (mr.isEmpty) continue;
-      final src = await t.rawQuery('SELECT ms.weight AS w, p.price AS price FROM mix_sources ms JOIN purchases p ON p.id=ms.source_purchase_id WHERE ms.mix_purchase_id=?', [mid]);
+      final src = await t.rawQuery('SELECT ms.weight AS w, $kLotCostSql AS price FROM mix_sources ms JOIN purchases p ON p.id=ms.source_purchase_id WHERE ms.mix_purchase_id=?', [mid]); // v110
       final double? price = mixPriceOf(
           [for (final r in src) (w: ((r['w'] as num?) ?? 0).toDouble(), price: ((r['price'] as num?) ?? 0).toDouble())],
           waste: (mr.first['waste'] as num?)?.toDouble(), mixNet: ((mr.first['net_weight'] as num?) ?? 0).toDouble());
@@ -2429,10 +2468,10 @@ class AppDb {
       final w = s['weight'] as double;
       if (w <= 0) continue;
       final rows = await t.rawQuery('''
-          SELECT p.remaining, p.price, p.price_usd, p.type_name, p.small_sacks_remaining, p.large_sacks_remaining,
+          SELECT p.remaining, $kLotCostSql AS price, p.price_usd, p.type_name, p.small_sacks_remaining, p.large_sacks_remaining,
                  c.name AS category_name
           FROM purchases p JOIN categories c ON c.id = p.category_id
-          WHERE p.id = ?''', [pid]);
+          WHERE p.id = ?''', [pid]); // v110: فی کوت از بهای تمام‌شدهٔ مبدأ (فی + دلالی + کارگری/حمل)، مثل سرور
       if (rows.isEmpty) throw Exception('یکی از مبدأها یافت نشد');
       final rem = (rows.first['remaining'] as num).toDouble();
       final price = (rows.first['price'] as num).toDouble();
@@ -3136,7 +3175,7 @@ class AppDb {
     // یک کوئری برای همهٔ اقلام (قبلاً برای هر فروش یک کوئری جدا بود)
     final all = await d.rawQuery('''
         SELECT si.sale_id AS _sid, si.weight, si.item_price, si.small_sacks, si.large_sacks, si.purchase_id AS purchase_id,
-               p.code AS code, $_salesCostSql AS cost_price, p.price_usd AS cost_price_usd, ${consPurchaseDateSql()} AS purchase_date, p.type_name AS type_name, p.base_type AS base_type, p.labor_cost AS p_labor_cost, p.transport_cost AS p_transport_cost, p.net_weight AS p_net_weight, c.name AS category_name,
+               p.code AS code, $_salesCostSql AS cost_price, p.price_usd AS cost_price_usd, ${consPurchaseDateSql()} AS purchase_date, p.type_name AS type_name, p.base_type AS base_type, p.labor_cost AS p_labor_cost, p.transport_cost AS p_transport_cost, p.net_weight AS p_net_weight, p.broker_amount AS p_broker_amount, p.broker_payer AS p_broker_payer, c.name AS category_name,
                p.ccy AS p_ccy, p.fx_rate AS p_fx_rate, p.price_ccy AS p_price_ccy
         FROM sale_items si
         JOIN purchases p ON p.id = si.purchase_id
@@ -3433,6 +3472,11 @@ class AppDb {
     }
     await _write((d) => d.transaction((t) async {
           final v = _saleValues(sale, fixed);
+          if (sale.containsKey('broker_name')) { // v110: دلال و کمیسیون فروش
+            final Map<String, dynamic> bc = BrokerCost.localCols(sale, (v.row['net_weight'] as num).toDouble(), ((v.row['price'] as num?) ?? 0).toDouble());
+            v.row.addAll(bc);
+            v.payload.addAll(BrokerCost.payload(bc));
+          }
           final sid = await _tempId(t, 'sales');
           newSaleId = sid;
           final ord = await _nextOrd(t, 'sales');
@@ -3465,6 +3509,11 @@ class AppDb {
       sale.forEach((k, v) => merged[k] = v);
       final bool legacyMulti = (await t.query('sale_items', columns: ['id'], where: 'sale_id=?', whereArgs: [saleId])).length > 1; // v91 p3
       final v = _saleValues(merged, items, allowZeroPrice: keepPrice, allowMulti: legacyMulti);
+      if (sale.containsKey('broker_name') || BrokerCost.has(merged)) { // v110 (مثل ویرایش خرید: کلید فقط اگر فرم فرستاده)
+        final Map<String, dynamic> bc = BrokerCost.localCols(merged, (v.row['net_weight'] as num).toDouble(), ((v.row['price'] as num?) ?? 0).toDouble());
+        v.row.addAll(bc);
+        if (sale.containsKey('broker_name')) v.payload.addAll(BrokerCost.payload(bc));
+      }
       await _restoreSaleItems(t, saleId);
       await t.delete('sale_items', where: 'sale_id=?', whereArgs: [saleId]);
       await _applySaleItems(t, saleId, v.items);
