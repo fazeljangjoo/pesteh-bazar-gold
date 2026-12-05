@@ -107,9 +107,10 @@ class _F {
   final String label;
   final String initial;
   final bool numeric;
+  final bool money; // v112: مبلغ ⇒ جداکنندهٔ سه‌رقمی
   final Map<String, String>? options;
   final bool isDate; // تاریخ شمسی؛ مقدار برگشتی همچنان ISO میلادی yyyy-mm-dd
-  const _F(this.key, this.label, {this.initial = '', this.numeric = false, this.options, this.isDate = false});
+  const _F(this.key, this.label, {this.initial = '', this.numeric = false, this.money = false, this.options, this.isDate = false});
 }
 
 Future<Map<String, String>?> _form(BuildContext context, String title, List<_F> fields) async {
@@ -154,6 +155,7 @@ Future<Map<String, String>?> _form(BuildContext context, String title, List<_F> 
                           : TextField(
                           controller: ctrls[f.key],
                           keyboardType: f.numeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+                          inputFormatters: f.money ? <ThousandsInputFormatter>[ThousandsInputFormatter()] : null,
                           decoration: InputDecoration(labelText: f.label, border: const OutlineInputBorder()),
                         ),
                 ),
@@ -971,7 +973,7 @@ class _ConsignmentDetailScreenState extends State<ConsignmentDetailScreen> {
 
   Future<void> _payDialog() async {
     final Map<String, String>? r = await _form(context, 'پرداخت به صاحب کالا', <_F>[
-      _F('amount', 'مبلغ (${Fmt.unitLabel()})', numeric: true),
+      _F('amount', 'مبلغ (${Fmt.unitLabel()})', numeric: true, money: true),
       _F('note', 'یادداشت'),
     ]);
     if (r == null) return;
@@ -991,7 +993,7 @@ class _ConsignmentDetailScreenState extends State<ConsignmentDetailScreen> {
     final Map<String, String>? r = await _form(context, 'ثبت فروش نزد امانت‌گیرنده', <_F>[
       _F('lot', 'لات', options: _asOptions(_lotOptions(withOutstanding: true))),
       _F('kg', 'وزن فروش (کیلو)', numeric: true),
-      _F('price', 'قیمت هر کیلو (${Fmt.unitLabel()})', numeric: true),
+      _F('price', 'قیمت هر کیلو (${Fmt.unitLabel()})', numeric: true, money: true),
       if (via) _F('buyer', 'خریدار نهایی'),
       _F('date', 'تاریخ', initial: ReturnsHelp.iso(DateTime.now()), isDate: true),
     ]);

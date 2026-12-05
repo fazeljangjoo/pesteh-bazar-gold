@@ -97,6 +97,7 @@ class _PartiesScreenState extends State<PartiesScreen> {
                     child: TextField(
                       controller: minC,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                       decoration: const InputDecoration(labelText: 'حداقل مانده', border: OutlineInputBorder()),
                     ),
                   ),
@@ -105,6 +106,7 @@ class _PartiesScreenState extends State<PartiesScreen> {
                     child: TextField(
                       controller: maxC,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                       decoration: const InputDecoration(labelText: 'حداکثر مانده', border: OutlineInputBorder()),
                     ),
                   ),

@@ -14,7 +14,7 @@ import 'perms.dart';
 import 'settle_calc.dart' show StlDoc, kQ, stlQ4;
 import 'settle_data.dart' show stlRialPerStored;
 import 'settle_ui.dart' show stlAmount;
-import 'utils.dart' show jalaliDateFromDt, parseNum;
+import 'utils.dart' show ThousandsInputFormatter, jalaliDateFromDt, parseNum;
 import 'widgets.dart' show confirm, dateField, infoRow, sectionTitle, snack;
 
 String _jd(String iso) {
@@ -428,6 +428,7 @@ class _ItemDialogState extends State<_ItemDialog> {
           TextField(
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
             decoration: InputDecoration(labelText: 'مبلغ ($unit)', border: const OutlineInputBorder()),
           ),
           SwitchListTile(

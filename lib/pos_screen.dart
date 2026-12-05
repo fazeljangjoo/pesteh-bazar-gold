@@ -496,6 +496,7 @@ class _PosScreenState extends State<PosScreen> {
                   TextField(
                     controller: fl,
                     keyboardType: TextInputType.number,
+                    inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                     decoration: InputDecoration(labelText: 'موجودی اولیهٔ کشو', suffixText: Fmt.unitLabel()),
                     onChanged: (_) => ss(() {}),
                   ),
@@ -929,6 +930,7 @@ class _PayDialogState extends State<_PayDialog> {
             TextField(
               controller: _cash,
               keyboardType: TextInputType.number,
+              inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
               style: const TextStyle(fontSize: 20),
               decoration: InputDecoration(labelText: 'نقد', suffixText: Fmt.unitLabel(), border: const OutlineInputBorder()),
               onChanged: (_) => setState(() {}),
@@ -937,6 +939,7 @@ class _PayDialogState extends State<_PayDialog> {
             TextField(
               controller: _card,
               keyboardType: TextInputType.number,
+              inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
               style: const TextStyle(fontSize: 20),
               decoration: InputDecoration(labelText: 'کارت', suffixText: Fmt.unitLabel(), border: const OutlineInputBorder()),
               onChanged: (_) => setState(() {}),

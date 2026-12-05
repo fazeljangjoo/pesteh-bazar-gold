@@ -1441,6 +1441,7 @@ class _ProcessingDetailScreenState extends State<ProcessingDetailScreen> {
                   child: TextField(
                     controller: ctl[f[0]],
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                     decoration: InputDecoration(labelText: f[1], border: const OutlineInputBorder()),
                   ),
                 ),
@@ -1450,6 +1451,7 @@ class _ProcessingDetailScreenState extends State<ProcessingDetailScreen> {
                   child: TextField(
                     controller: pctl['${x['id']}'],
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112
                     decoration: InputDecoration(
                       labelText: 'قیمت هر کیلو — ${'${x['grade']}' == 'custom' ? '${x['type_name'] ?? 'سایر'}' : (kWsGradeLabels['${x['grade']}'] ?? '${x['type_name'] ?? ''}')} (${_kg(x['kg'])} کیلو)',
                       border: const OutlineInputBorder(),

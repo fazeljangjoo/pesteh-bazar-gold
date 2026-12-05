@@ -157,7 +157,7 @@ class FxDocFields extends StatelessWidget {
       ),
     ];
     if (c.active) {
-      w.add(numField(c.priceCcy, '$priceLabel (${c.symbol})', required: true, onChanged: onChanged));
+      w.add(numField(c.priceCcy, '$priceLabel (${c.symbol})', required: true, thousands: true, onChanged: onChanged)); // v112: جداکنندهٔ سه‌رقمی
       final ({double rate, String date})? r = c.rate;
       if (r == null) {
         w.add(Padding(

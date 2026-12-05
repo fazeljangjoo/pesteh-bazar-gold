@@ -6,7 +6,7 @@ import 'entity_store.dart' show EntityStore;
 import 'fmt.dart' show Fmt, MoneyField;
 import 'perms.dart';
 import 'pricing_engine.dart';
-import 'utils.dart' show faCcy, parseNum; // v91: روش خرید ارزی
+import 'utils.dart' show ThousandsInputFormatter, faCcy, parseNum; // v91: روش خرید ارزی
 import 'warehouse_ui.dart' show StockApi;
 
 /// v84 — درصدهای فرم خرید دقیقاً مثل اتاق انس (فایل مشترک اندروید و ویندوز):
@@ -305,10 +305,11 @@ class PurchasePctSection extends StatelessWidget {
     final PctBlend? res = ctl.pricing ? ctl.blend(basePrice, netKg) : null;
     final double sum = ctl.sum;
     InputDecoration dec(String l, {String? suffix, String? helper}) => InputDecoration(labelText: l, suffixText: suffix, helperText: helper, border: const OutlineInputBorder(), isDense: true);
-    TextField num(TextEditingController c, String l, {String? suffix, double? width}) => TextField(
+    TextField num(TextEditingController c, String l, {String? suffix, double? width, bool money = false}) => TextField(
           controller: c,
           enabled: !readOnly,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: money ? <ThousandsInputFormatter>[ThousandsInputFormatter()] : null, // v112: مبلغ با جداکنندهٔ سه‌رقمی
           decoration: dec(l, suffix: suffix),
           onChanged: (_) => onChanged(),
         );
@@ -380,7 +381,7 @@ class PurchasePctSection extends StatelessWidget {
   }
 
   Widget _row(BuildContext context, PurchasePctRow r, int i, PctBlend? res, bool price,
-      TextField Function(TextEditingController, String, {String? suffix, double? width}) num, InputDecoration Function(String, {String? suffix, String? helper}) dec) {
+      TextField Function(TextEditingController, String, {String? suffix, double? width, bool money}) num, InputDecoration Function(String, {String? suffix, String? helper}) dec) {
     double? eff;
     if (res != null && res.ok && i < res.lines.length) eff = res.lines[i].effQ;
     return Container(
@@ -455,7 +456,7 @@ class PurchasePctSection extends StatelessWidget {
             if (ctl.fx) // v91: قیمت جدای درصد به ارز سند (اعشاری)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: num(r.q, '${buyModeInputLabel(r.mode, of: ctl.labelOf(r.defKey), ref: ctl.refGram)} — ارزی', suffix: ctl.fxCcy),
+                child: num(r.q, '${buyModeInputLabel(r.mode, of: ctl.labelOf(r.defKey), ref: ctl.refGram)} — ارزی', suffix: ctl.fxCcy, money: true),
               )
             else
               MoneyField(controller: r.q, label: buyModeInputLabel(r.mode, of: ctl.labelOf(r.defKey), ref: ctl.refGram), onChanged: onChanged),

@@ -26,7 +26,8 @@ class EntityField {
   final String? ref;
   final Object? defaultValue;
 
-  /// UI hint only: format with thousands separators (stored as plain integer, unit = toman).
+  /// UI hint only: format with thousands separators while typing (stored as plain number).
+  /// v112: also set on decimal FX amounts/rates (decimals are kept).
   final bool money;
 
   /// UI hint only: a string field that holds a party name (autocomplete from existing parties).
@@ -352,11 +353,11 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
           values: <String>['sale', 'purchase']),
       EntityField('doc_id', 'شمارهٔ فاکتور', 'bigint', vmin: 1),
       EntityField('ccy', 'ارز', 'string', required: true, max: 8),
-      EntityField('amount_ccy', 'مبلغ ارزی', 'decimal', vmin: 0, scale: 4),
-      EntityField('doc_rate', 'نرخ فاکتور', 'decimal', vmin: 0, scale: 6),
+      EntityField('amount_ccy', 'مبلغ ارزی', 'decimal', vmin: 0, scale: 4, money: true),
+      EntityField('doc_rate', 'نرخ فاکتور', 'decimal', vmin: 0, scale: 6, money: true),
       EntityField('pay_ccy', 'ارز پرداخت', 'string', max: 8),
-      EntityField('pay_amount', 'مبلغ پرداخت', 'decimal', vmin: 0, scale: 4),
-      EntityField('pay_rate', 'نرخ ریالی پرداخت', 'decimal', vmin: 0, scale: 6),
+      EntityField('pay_amount', 'مبلغ پرداخت', 'decimal', vmin: 0, scale: 4, money: true),
+      EntityField('pay_rate', 'نرخ ریالی پرداخت', 'decimal', vmin: 0, scale: 6, money: true),
       EntityField('cash_box', 'صندوق', 'ref', ref: 'cash_boxes'),
       EntityField('bank_account', 'حساب بانکی', 'ref', ref: 'bank_accounts'),
       EntityField('note', 'توضیح', 'string', max: 500),
@@ -398,7 +399,7 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('party', 'طرف‌حساب', 'string',
           required: true, max: 150, party: true),
       EntityField('ccy', 'ارز', 'string', required: true, max: 8),
-      EntityField('amount_ccy', 'مبلغ', 'decimal', vmin: 0, scale: 4),
+      EntityField('amount_ccy', 'مبلغ', 'decimal', vmin: 0, scale: 4, money: true),
       EntityField('alloc_mode', 'روش تخصیص', 'enum',
           values: <String>['fifo', 'manual'], defaultValue: 'fifo'),
       EntityField('alloc', 'تخصیص', 'json', max: 60000),
@@ -726,7 +727,7 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('date', 'تاریخ فروش', 'date', required: true),
       EntityField('tons', 'تناژ', 'decimal', scale: 3, vmin: 0, vmax: 1000000),
       EntityField('deal_value', 'مبلغ قرارداد', 'decimal',
-          scale: 2, vmin: 0, vmax: 1e13),
+          scale: 2, vmin: 0, vmax: 1e13, money: true),
       EntityField('ccy', 'ارز', 'string', max: 3),
       EntityField('product', 'محصول', 'string', max: 120),
       EntityField('collected', 'وصول شد', 'bool', defaultValue: false),
@@ -841,7 +842,7 @@ const Map<String, EntitySpec> kEntityRegistry = <String, EntitySpec>{
       EntityField('number', 'شماره', 'string', required: true, max: 40),
       EntityField('date', 'تاریخ', 'date', required: true),
       EntityField('buyer', 'خریدار', 'string', max: 150),
-      EntityField('total', 'جمع', 'decimal', scale: 2, vmin: 0, vmax: 1e13),
+      EntityField('total', 'جمع', 'decimal', scale: 2, vmin: 0, vmax: 1e13, money: true),
       EntityField('ccy', 'ارز', 'string', max: 3),
       EntityField('staff_id', 'بازاریاب', 'int', vmin: 0),
       EntityField('staff_name', 'نام بازاریاب', 'string', max: 120),

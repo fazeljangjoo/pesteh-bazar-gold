@@ -2205,9 +2205,10 @@ class WsOutputDialogState extends State<WsOutputDialog> {
   double get _tare => wsParseNum(_small.text) * _sack[0] + wsParseNum(_large.text) * _sack[1];
   double get _net => _gross ? ((wsParseNum(_kg.text) - _tare) * 1000).round() / 1000 : wsParseNum(_kg.text);
 
-  Widget _num(TextEditingController c, String l, {bool live = false}) => TextField(
+  Widget _num(TextEditingController c, String l, {bool live = false, bool money = false}) => TextField(
         controller: c,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: money ? <ThousandsInputFormatter>[ThousandsInputFormatter()] : null, // v112: مبلغ با جداکنندهٔ سه‌رقمی
         decoration: InputDecoration(labelText: l, border: const OutlineInputBorder()),
         onChanged: live ? (_) => setState(() {}) : null,
       );
@@ -2437,7 +2438,7 @@ class WsOutputDialogState extends State<WsOutputDialog> {
       ],
       if (wsCanCost() && _priced) ...<Widget>[
         gap,
-        _num(_price, _prod ? 'قیمت فروش هر کیلو (اختیاری؛ محصول فرعی)' : (_crack && _grade == 'uncracked' ? 'بهای هر کیلو نشکن (اختیاری؛ خالی = بهای پستهٔ ورودی)' : 'قیمت فروش هر کیلو (اختیاری؛ هنگام بستن هم قابل ثبت)')),
+        _num(_price, _prod ? 'قیمت فروش هر کیلو (اختیاری؛ محصول فرعی)' : (_crack && _grade == 'uncracked' ? 'بهای هر کیلو نشکن (اختیاری؛ خالی = بهای پستهٔ ورودی)' : 'قیمت فروش هر کیلو (اختیاری؛ هنگام بستن هم قابل ثبت)'), money: true),
       ],
     ]);
     return AlertDialog(

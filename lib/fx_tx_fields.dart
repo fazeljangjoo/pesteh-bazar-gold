@@ -174,6 +174,7 @@ class FxTxFields extends StatelessWidget {
           controller: c.share,
           readOnly: c.shareMode == 'rate',
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
           decoration: InputDecoration(
             labelText: 'سهم به ارز فاکتور ($d)',
             border: const OutlineInputBorder(),

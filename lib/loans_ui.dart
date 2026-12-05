@@ -356,6 +356,7 @@ class _LoanSheetState extends State<_LoanSheet> with EditGuard<_LoanSheet> {
               child: TextField(
                 controller: d.amount,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                 decoration: InputDecoration(labelText: 'مبلغ سررسید ($_ccy)', border: const OutlineInputBorder()),
                 onChanged: (_) => setState(() {}),
               ),
@@ -428,6 +429,7 @@ class _LoanSheetState extends State<_LoanSheet> with EditGuard<_LoanSheet> {
                 child: TextField(
                   controller: _ccyAmt,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112
                   decoration: InputDecoration(labelText: 'مبلغ ($_ccy)', helperText: _hint, border: const OutlineInputBorder()),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -437,6 +439,7 @@ class _LoanSheetState extends State<_LoanSheet> with EditGuard<_LoanSheet> {
                 child: TextField(
                   controller: _rate,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112
                   decoration: InputDecoration(labelText: 'نرخ ریالی $_ccy در این روز', helperText: rialEq > 0 ? 'معادل: ${Fmt.money(rialEq, from: 'rial')}' : 'ریال برای هر واحد', border: const OutlineInputBorder()),
                   onChanged: (_) => setState(() {}),
                 ),

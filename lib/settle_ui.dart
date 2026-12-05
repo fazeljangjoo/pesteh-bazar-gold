@@ -895,6 +895,7 @@ class _SettlementFormScreenState extends State<SettlementFormScreen>
         controller: c,
         readOnly: readOnly,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
         decoration: InputDecoration(
             labelText: label,
             helperText: helper,

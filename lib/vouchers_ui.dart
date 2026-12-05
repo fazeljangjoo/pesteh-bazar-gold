@@ -230,8 +230,8 @@ class _VoucherEditorScreenState extends State<VoucherEditorScreen> {
         final int c = _asInt(l['credit']);
         _lines.add(_LineCtl(
           accountId: _asInt(l['account_id']),
-          debit: d > 0 ? d.toString() : '',
-          credit: c > 0 ? c.toString() : '',
+          debit: d > 0 ? Fmt.liveGroup(d.toString()) : '', // v112
+          credit: c > 0 ? Fmt.liveGroup(c.toString()) : '',
           desc: (l['description'] ?? '').toString(),
           tafsiliId: _asInt(l['tafsili_id']),
           costCenterId: _asInt(l['cost_center_id']),
@@ -391,10 +391,11 @@ class _VoucherEditorScreenState extends State<VoucherEditorScreen> {
                                     }),
                           ),
                         ]),
+                        // v112: بدهکار/بستانکار با جداکنندهٔ سه‌رقمی
                         Row(children: <Widget>[
-                          Expanded(child: TextField(controller: _lines[i].debit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'بدهکار (ریال)'), onChanged: (String _) => setState(() {}))),
+                          Expanded(child: TextField(controller: _lines[i].debit, keyboardType: TextInputType.number, inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], decoration: const InputDecoration(labelText: 'بدهکار (ریال)'), onChanged: (String _) => setState(() {}))),
                           const SizedBox(width: 8),
-                          Expanded(child: TextField(controller: _lines[i].credit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'بستانکار (ریال)'), onChanged: (String _) => setState(() {}))),
+                          Expanded(child: TextField(controller: _lines[i].credit, keyboardType: TextInputType.number, inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], decoration: const InputDecoration(labelText: 'بستانکار (ریال)'), onChanged: (String _) => setState(() {}))),
                         ]),
                         TextField(controller: _lines[i].desc, decoration: const InputDecoration(labelText: 'شرح ردیف')),
                       ]),

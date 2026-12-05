@@ -18,6 +18,8 @@ import 'widgets.dart';
 import 'xch_calc.dart';
 import 'settle_data.dart'; // v92
 import 'settle_ui.dart'; // v92
+import 'payment_batches_ui.dart' show PaymentBatchesScreen; // v113: فهرست پرداخت صراف
+import 'payment_batch_help.dart' show openPaymentBatchHelp; // v113
 
 /// مبلغ به ارز خودش (IRR = ریال)
 String xchAmount(String ccy, num v, {bool sign = false}) {
@@ -97,6 +99,12 @@ class ExchangersBody extends StatelessWidget {
                     // v96: افزودن صراف + چاپ ماندهٔ همهٔ صرافان
                     Wrap(alignment: WrapAlignment.end, spacing: 8, children: <Widget>[
                       FilledButton.tonalIcon(onPressed: () => showNewPartyDialog(context, exchanger: true), icon: const Icon(Icons.person_add_alt_1, size: 18), label: const Text('افزودن صراف')),
+                      // v113: فهرست پرداخت صراف و راهنمایش از همین صفحه
+                      FilledButton.tonalIcon(
+                          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PaymentBatchesScreen())),
+                          icon: const Icon(Icons.playlist_add_check, size: 18),
+                          label: const Text('فهرست پرداخت صراف')),
+                      TextButton.icon(onPressed: () => openPaymentBatchHelp(context), icon: const Icon(Icons.help_outline, size: 18), label: const Text('راهنمای فهرست پرداخت')),
                       if (ex.isNotEmpty)
                         TextButton.icon(onPressed: () => printExchangersSummary(context), icon: const Icon(Icons.print_outlined, size: 18), label: const Text('چاپ ماندهٔ صرافان')),
                     ]),
@@ -177,6 +185,11 @@ class ExchangerDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text('صراف: $exchanger'), actions: <Widget>[
+        IconButton( // v113: فهرست‌های پرداخت همین صراف
+            tooltip: 'فهرست پرداخت این صراف',
+            icon: const Icon(Icons.playlist_add_check),
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PaymentBatchesScreen(exchanger: exchanger)))),
+        IconButton(tooltip: 'راهنمای فهرست پرداخت صراف', icon: const Icon(Icons.help_outline), onPressed: () => openPaymentBatchHelp(context)), // v113
         IconButton(tooltip: 'چاپ صورت‌حساب صراف', icon: const Icon(Icons.print_outlined), onPressed: () => printExchangerStatement(context, exchanger)), // v96
       ]),
       floatingActionButton: FloatingActionButton.extended(
@@ -683,6 +696,7 @@ class _XchMoveFormState extends State<XchMoveForm> {
         child: TextFormField(
           controller: c,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
           decoration: InputDecoration(labelText: label, helperText: helper, border: const OutlineInputBorder()),
           onChanged: (_) => setState(() {}),
         ),

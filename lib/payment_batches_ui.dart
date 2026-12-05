@@ -16,11 +16,12 @@ import 'fx_local.dart';
 import 'ledger.dart' show loadParties, PartyAccount, partyKey;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
+import 'payment_batch_help.dart' show paymentBatchHelpButton; // v113: راهنما
 import 'perms.dart';
 import 'doc_schedule.dart' show DueAlloc, DueSlot, dueAllocate, loadDocGoods, loadSchedStates, partyDueSlots;
 import 'settle_calc.dart' show StlState, kQ, stlQ4, stlFmt4;
 import 'settle_data.dart' show loadStlState, saveSettlement, stlRialPerStored;
-import 'utils.dart' show jalaliDateFromDt, parseNum, faCcy, faNum;
+import 'utils.dart' show ThousandsInputFormatter, jalaliDateFromDt, parseNum, faCcy, faNum;
 import 'widgets.dart' show confirm, dateField, infoRow, snack;
 
 const String _kEntity = 'payment_batches';
@@ -150,7 +151,9 @@ Future<Map<String, int>> _executedByLine() async {
 }
 
 class PaymentBatchesScreen extends StatefulWidget {
-  const PaymentBatchesScreen({super.key});
+  /// v113: از صفحهٔ یک صراف ⇒ فقط فهرست‌های همان صراف، و فهرست تازه با نام او
+  final String? exchanger;
+  const PaymentBatchesScreen({super.key, this.exchanger});
   @override
   State<PaymentBatchesScreen> createState() => _PaymentBatchesScreenState();
 }
@@ -172,6 +175,9 @@ class _PaymentBatchesScreenState extends State<PaymentBatchesScreen> {
     try {
       final bool visible = await EntityStore.I.isVisible(_kEntity);
       final List<Map<String, dynamic>> rows = visible ? await EntityStore.I.list(_kEntity) : <Map<String, dynamic>>[];
+      if (widget.exchanger != null) {
+        rows.retainWhere((Map<String, dynamic> b) => partyKey('${b['agent'] ?? ''}') == partyKey(widget.exchanger!)); // v113
+      }
       final Map<String, int> exec = await _executedByLine();
       if (!mounted) return;
       setState(() {
@@ -193,14 +199,16 @@ class _PaymentBatchesScreenState extends State<PaymentBatchesScreen> {
     await Navigator.push(
         context,
         MaterialPageRoute<void>(
-            builder: (_) => b == null ? const PaymentBatchEditScreen() : PaymentBatchDetailScreen(batchUid: '${b['uid']}')));
+            builder: (_) => b == null ? PaymentBatchEditScreen(initialAgent: widget.exchanger) : PaymentBatchDetailScreen(batchUid: '${b['uid']}')));
     await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('فهرست پرداخت صراف')),
+      appBar: AppBar(
+          title: Text(widget.exchanger == null ? 'فهرست پرداخت صراف' : 'فهرست پرداخت — ${widget.exchanger}'),
+          actions: <Widget>[paymentBatchHelpButton(context)]),
       floatingActionButton: _visible && _canPay
           ? FloatingActionButton.extended(onPressed: () => _open(null), icon: const Icon(Icons.add), label: const Text('فهرست تازه'))
           : null,
@@ -245,7 +253,8 @@ class _PaymentBatchesScreenState extends State<PaymentBatchesScreen> {
 /// ساخت / ویرایش فهرست (ردیف‌های تأییدشده قفل‌اند و فقط مانده‌شان بسته می‌شود)
 class PaymentBatchEditScreen extends StatefulWidget {
   final Map<String, dynamic>? batch;
-  const PaymentBatchEditScreen({super.key, this.batch});
+  final String? initialAgent; // v113: فهرست تازه از صفحهٔ یک صراف
+  const PaymentBatchEditScreen({super.key, this.batch, this.initialAgent});
   @override
   State<PaymentBatchEditScreen> createState() => _PaymentBatchEditScreenState();
 }
@@ -269,6 +278,7 @@ class _PaymentBatchEditScreenState extends State<PaymentBatchEditScreen> {
   void initState() {
     super.initState();
     final Map<String, dynamic>? b = widget.batch;
+    if (b == null && widget.initialAgent != null) _agent.text = widget.initialAgent!; // v113
     if (b != null) {
       _title.text = '${b['title'] ?? ''}';
       _agent.text = '${b['agent'] ?? ''}';
@@ -382,7 +392,7 @@ class _PaymentBatchEditScreenState extends State<PaymentBatchEditScreen> {
       tot['${l['pay_ccy']}'] = (tot['${l['pay_ccy']}'] ?? 0) + _d(l['pay_amount']);
     }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.batch == null ? 'فهرست پرداخت تازه' : 'ویرایش فهرست')),
+      appBar: AppBar(title: Text(widget.batch == null ? 'فهرست پرداخت تازه' : 'ویرایش فهرست'), actions: <Widget>[paymentBatchHelpButton(context)]),
       floatingActionButton: FloatingActionButton.extended(onPressed: () => _editLine(), icon: const Icon(Icons.add), label: const Text('ردیف')),
       body: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: <Widget>[
         TextField(controller: _title, decoration: const InputDecoration(labelText: 'عنوان (اختیاری)', border: OutlineInputBorder())),
@@ -427,6 +437,7 @@ class _PaymentBatchEditScreenState extends State<PaymentBatchEditScreen> {
               child: TextField(
                 controller: _rate,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                 decoration: InputDecoration(labelText: 'نرخ پیش‌فرض (ریال هر $_fundCcy)', border: const OutlineInputBorder()),
               ),
             ),
@@ -560,7 +571,7 @@ class _LineEditScreenState extends State<_LineEditScreen> {
   Widget build(BuildContext context) {
     final double? auto = _autoDebt;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.line == null ? 'ردیف تازه' : 'ویرایش ردیف')),
+      appBar: AppBar(title: Text(widget.line == null ? 'ردیف تازه' : 'ویرایش ردیف'), actions: <Widget>[paymentBatchHelpButton(context)]),
       body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
         Autocomplete<String>(
           initialValue: TextEditingValue(text: _party.text),
@@ -592,6 +603,7 @@ class _LineEditScreenState extends State<_LineEditScreen> {
             child: TextField(
               controller: _amount,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(labelText: 'مبلغ واریز (${_payCcy == 'IRR' ? Fmt.unitLabel() : _payCcy})', border: const OutlineInputBorder()),
             ),
@@ -612,6 +624,7 @@ class _LineEditScreenState extends State<_LineEditScreen> {
           TextField(
             controller: _rate,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(labelText: 'نرخ این ردیف (ریال هر $_fund)', border: const OutlineInputBorder()),
           ),
@@ -630,6 +643,7 @@ class _LineEditScreenState extends State<_LineEditScreen> {
           TextField(
             controller: _debt,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
             decoration: InputDecoration(labelText: 'سهم کسر از بدهی ($_debtCcy، توافقی)', border: const OutlineInputBorder()),
           ),
         const SizedBox(height: 12),
@@ -708,6 +722,7 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
             TextField(
               controller: amt,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
               decoration: InputDecoration(
                   labelText: 'مبلغ واریزشده (${l.payCcy == 'IRR' ? Fmt.unitLabel() : l.payCcy})',
                   helperText: 'اگر فقط بخشی واریز شده، همان مبلغ را بنویسید',
@@ -844,6 +859,7 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
               TextField(
                 controller: rate,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: <ThousandsInputFormatter>[ThousandsInputFormatter()], // v112: جداکنندهٔ سه‌رقمی
                 decoration: InputDecoration(labelText: 'نرخ برگشت (ریال هر ${l.fundCcy})', border: const OutlineInputBorder()),
               ),
               const SizedBox(height: 6),
@@ -996,6 +1012,7 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
     if (_b == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('فهرست پیدا نشد')));
     return Scaffold(
       appBar: AppBar(title: Text('${(_b!['title'] ?? '') == '' ? 'فهرست' : _b!['title']} — ${_jd(_b!['date'])}'), actions: <Widget>[
+        paymentBatchHelpButton(context), // v113
         PopupMenuButton<String>(
           onSelected: _menu,
           itemBuilder: (_) => <PopupMenuEntry<String>>[
