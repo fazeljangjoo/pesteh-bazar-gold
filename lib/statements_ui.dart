@@ -10,6 +10,7 @@ import 'excel_io.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
+import 'pnl_center_ui.dart' show PnlCenterScreen, pnlCanView; // v104
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'widgets.dart';
@@ -335,7 +336,7 @@ class _InstantPnlCardState extends State<InstantPnlCard> {
       feature: 'gold.vouchers',
       child: Card(
         child: InkWell(
-          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const StatementsScreen())),
+          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => pnlCanView() ? const PnlCenterScreen() : const StatementsScreen())), // v104: مرکز سود و زیان
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[

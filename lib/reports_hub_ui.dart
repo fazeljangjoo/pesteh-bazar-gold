@@ -13,6 +13,7 @@ import 'ledger.dart' show loadParties;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
+import 'pnl_center_ui.dart' show PnlCenterScreen, pnlCanView; // v104
 import 'reports_hub_calc.dart';
 import 'utils.dart' show faNum, faCcy, jalaliDateFromDt;
 import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup;
@@ -261,6 +262,8 @@ class _FxPnlTabState extends State<_FxPnlTab> {
       child: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
         _head('سود و زیان نوسان ارز', _pdf, subtitle: 'مبنای گزارش: اسناد حسابداری ثبت‌شده در بازهٔ انتخابی'),
         Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _excel, icon: const Icon(Icons.table_view_outlined), label: const Text('خروجی Excel'))),
+        if (pnlCanView()) // v104: همین گزارش به‌همراه سود و زیان عملیاتی، ترازنامه، مراکز هزینه و کنترل‌ها
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PnlCenterScreen(initialTab: 2))), icon: const Icon(Icons.assessment_outlined), label: const Text('گزارش کامل در «مرکز سود و زیان»'))),
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: <Widget>[
           _Stat(label: 'خالص تحقق‌یافته', value: _rial(_report['total_realized']), color: _n(_report['total_realized']) >= 0 ? _cGreen : _cRed),
           _Stat(label: 'خالص تحقق‌نیافته', value: _rial(_report['total_unrealized']), color: _n(_report['total_unrealized']) >= 0 ? _cGreen : _cRed),

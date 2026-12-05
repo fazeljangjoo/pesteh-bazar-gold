@@ -57,7 +57,8 @@ import 'daily_recon_ui.dart'; // S31.T31.4b
 import 'lc_ui.dart'; // S31.T31.12b
 import 'kpi_ui.dart'; // S31.T31.13b
 import 'treasury_balances_ui.dart'; // S28.T28.1
-import 'statements_ui.dart'; // S18.T18.3
+import 'pnl_analysis_ui.dart' show PnlAnalysisScreen; // v104
+import 'pnl_center_ui.dart' show PnlCenterScreen, pnlCanView; // v104
 import 'official_invoice.dart'; // S17.T17.3
 import 'pos_screen.dart';
 import 'import_screen.dart';
@@ -625,15 +626,28 @@ class _HomeShellState extends State<HomeShell> {
                   },
                 ),
               ),
-              if (StaffPerms.I.can('accounting.view'))
+              if (pnlCanView()) // v104: یک بخش یکپارچه به‌جای «سود و زیان، ترازنامه، مراکز هزینه»
                 FeatureGate(
                   feature: 'gold.vouchers',
                   child: ListTile(
                     leading: const Icon(Icons.assessment_outlined),
-                    title: const Text('سود و زیان، ترازنامه، مراکز هزینه'),
+                    title: const Text('مرکز سود و زیان'),
+                    subtitle: const Text('سود و زیان، ارز، ترازنامه، مراکز هزینه، کنترل‌ها', style: TextStyle(fontSize: 11)),
                     onTap: () {
                       _closeMenu(context);
-                      _push(context, MaterialPageRoute<void>(builder: (_) => const StatementsScreen()));
+                      _push(context, MaterialPageRoute<void>(builder: (_) => const PnlCenterScreen()));
+                    },
+                  ),
+                ),
+              if (pnlCanView())
+                FeatureGate(
+                  feature: 'gold.vouchers',
+                  child: ListTile(
+                    leading: const Icon(Icons.insights_outlined),
+                    title: const Text('تحلیل سود و زیان'),
+                    onTap: () {
+                      _closeMenu(context);
+                      _push(context, MaterialPageRoute<void>(builder: (_) => const PnlAnalysisScreen()));
                     },
                   ),
                 ),
