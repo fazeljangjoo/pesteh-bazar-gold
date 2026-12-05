@@ -751,3 +751,28 @@ Trail? stlTrail(StlState st, String uid) {
   }
   return Trail(s, m, alloc, stages, advUse, advOpen, realTot, complete);
 }
+
+/// v106: جمع فاکتورهای ارزی یک طرف‌حساب در یک ارز و یک جهت (بدون قرض): کل، تسویه‌شده، مانده (ده‌هزارم واحد)
+class PartyCcyDebt {
+  final String ccy;
+  final String side; // purchase = بدهی ما به او | sale = طلب ما از او
+  int total4 = 0, open4 = 0, docs = 0;
+  PartyCcyDebt(this.ccy, this.side);
+  int get settled4 => total4 - open4;
+}
+
+/// v106: فاکتورهای ارزی (غیرریالی) طرف‌حساب به تفکیک ارز و جهت؛ مانده همان ماندهٔ تطبیق شناسنامه‌ها/پرداخت‌ها (open4)
+List<PartyCcyDebt> partyCcyDebts(StlState st, String party) {
+  final String pk = xchPartyKey(party);
+  final Map<String, PartyCcyDebt> out = <String, PartyCcyDebt>{};
+  for (final StlDoc d in st.docs.values) {
+    if (d.isLoan || d.ccy == 'IRR' || xchPartyKey(d.party) != pk || d.total4 <= 0) continue;
+    final PartyCcyDebt x = out['${d.t}:${d.ccy}'] ??= PartyCcyDebt(d.ccy, d.t);
+    final int open = st.match.docs[d.key]?.open4 ?? d.total4;
+    x.total4 += d.total4;
+    x.open4 += open < 0 ? 0 : (open > d.total4 ? d.total4 : open);
+    x.docs++;
+  }
+  return out.values.toList()
+    ..sort((PartyCcyDebt a, PartyCcyDebt b) => a.side != b.side ? b.side.compareTo(a.side) : a.ccy.compareTo(b.ccy));
+}

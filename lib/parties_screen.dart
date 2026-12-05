@@ -16,6 +16,8 @@ import 'widgets.dart';
 import 'party_filter.dart'; // v91 p5
 import 'xch_ui.dart'; // v91 p5: صرافان
 import 'settle_ui.dart'; // v92: شناسنامهٔ پرداخت/وصول
+import 'settle_calc.dart' show PartyCcyDebt, StlState, kQ, partyCcyDebts; // v106
+import 'settle_data.dart' show loadStlState; // v106
 
 /// v91 p5: مانده‌های ارزی یک طرف‌حساب به‌صورت متن کوتاه («۱۰٬۰۰۰ USD طلب • ۵۰۰ AED بدهی»)؛ ریال فقط وقتی ارز دیگری هست یا [withRial].
 String partyCcyLine(PartyAccount a, {bool withRial = false}) {
@@ -430,6 +432,50 @@ extension _TileByCcy on _PartiesScreenState {
   }
 }
 
+/// v106: برای هر ارز فاکتورهای طرف‌حساب: جمع فاکتورها، تسویه‌شده و مانده (خرید و فروش جدا)
+class _CcyDebtCard extends StatelessWidget {
+  final String party;
+  const _CcyDebtCard({required this.party});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<StlState>(
+      future: loadStlState(),
+      builder: (BuildContext context, AsyncSnapshot<StlState> snap) {
+        if (!snap.hasData) return const SizedBox.shrink();
+        final List<PartyCcyDebt> list = partyCcyDebts(snap.data!, party);
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+              Text('حساب ارزی (فاکتورها)', style: Theme.of(context).textTheme.titleMedium),
+              for (int i = 0; i < list.length; i++) ...<Widget>[
+                if (i > 0) const Divider(),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 2),
+                  child: Text(
+                      '${list[i].side == 'purchase' ? 'بدهی ما به او' : 'طلب ما از او'} — ${list[i].ccy} (${faNum(list[i].docs, dec: 0)} فاکتور)',
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                infoRow('مبلغ کل', faCcy(list[i].ccy, list[i].total4 / kQ, dec: 2)),
+                infoRow('تسویه‌شده', faCcy(list[i].ccy, list[i].settled4 / kQ, dec: 2)),
+                infoRow('مانده', faCcy(list[i].ccy, list[i].open4 / kQ, dec: 2),
+                    valueColor: list[i].open4 <= 50
+                        ? null
+                        : (list[i].side == 'purchase' ? Colors.red.shade800 : Colors.green.shade800)),
+              ],
+              const SizedBox(height: 4),
+              const Text('علی‌الحساب (پرداخت/دریافتِ بدون فاکتور) و مانده افتتاحیه در «مانده (هر ارز جدا)» بالا آمده است.',
+                  style: TextStyle(fontSize: 11)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class PartyDetailScreen extends StatelessWidget {
   final String partyKeyValue;
   const PartyDetailScreen({super.key, required this.partyKeyValue});
@@ -505,6 +551,8 @@ class PartyDetailScreen extends StatelessWidget {
               ]),
             ),
           ),
+        if (a.byCcy.keys.any((String c) => c != 'IRR'))
+          _CcyDebtCard(party: a.key), // v106: کل بدهی/طلب ارزی، تسویه‌شده، مانده
         if (a.bought > 0 || a.sold > 0)
         Card(
           color: scheme.primaryContainer,

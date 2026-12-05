@@ -20,7 +20,8 @@ import 'widgets.dart';
 /// Amounts are integer rial. Account→line mapping lives on the server (`statements.map`), the accountant reviews it.
 /// Gross margin + mapping editor: margin_ui.dart (T18.3b), opened from the AppBar here.
 
-String _m(dynamic v) => Fmt.money(((v is num) ? v : num.tryParse('${v ?? 0}') ?? 0).toDouble(), label: false);
+// v105: voucher amounts from the server are always integer rial (`unit: 'rial'`); convert to the display unit like pnl_center_ui (pnlMoney).
+String _m(dynamic v) => Fmt.money(((v is num) ? v : num.tryParse('${v ?? 0}') ?? 0).toDouble(), label: false, from: 'rial');
 int _i(dynamic v) => (v is num) ? v.toInt() : (int.tryParse('${v ?? 0}') ?? 0);
 List<Map<String, dynamic>> _list(dynamic v) => <Map<String, dynamic>>[for (final dynamic e in (v as List<dynamic>? ?? <dynamic>[])) Map<String, dynamic>.from(e as Map)];
 
