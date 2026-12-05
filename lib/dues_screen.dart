@@ -114,8 +114,8 @@ class _DuesScreenState extends State<DuesScreen> {
       final File f = await PdfService.buildTableReport(
           title: 'سررسیدهای باز',
           subtitle: jalaliDateFromDt(DateTime.now()),
-          headers: headers.reversed.toList(),
-          rows: <List<String>>[for (final List<String> r in rows) r.reversed.toList()],
+          headers: headers, // v120: بدون برعکس‌کردن دوباره (rtlTable خودش راست‌به‌چپ می‌چیند)
+          rows: rows,
           filePrefix: 'dues',
           pageNumbers: true);
       if (mounted) await PdfOutput.show(context, f);

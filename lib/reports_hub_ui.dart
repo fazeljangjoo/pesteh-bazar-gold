@@ -63,9 +63,9 @@ Future<void> _pickRange(BuildContext context) async {
 
 Future<void> _print(BuildContext context, {required String title, required List<String> headers, required List<List<String>> rows, List<List<String>> kv = const <List<String>>[]}) async {
   try {
-    // v96: جدول PDF ستون‌ها را چپ‌به‌راست می‌چیند؛ برعکس می‌کنیم تا ستون اول (نوع پسته / نام) سمت راست بیاید و راست‌به‌چپ خوانده شود.
+    // v120: buildTableReport (rtlTable) خودش ستون اول را سمت راست می‌گذارد؛ برعکس‌کردن دوباره در v96 جدول را چپ‌به‌راست کرده بود.
     final File f = await PdfService.buildTableReport(
-        title: title, subtitle: _periodLabel, kv: kv, headers: headers.reversed.toList(), rows: <List<String>>[for (final List<String> r in rows) r.reversed.toList()],
+        title: title, subtitle: _periodLabel, kv: kv, headers: headers, rows: rows,
         filePrefix: 'report', pageNumbers: true);
     if (context.mounted) await PdfOutput.show(context, f);
   } catch (e) {

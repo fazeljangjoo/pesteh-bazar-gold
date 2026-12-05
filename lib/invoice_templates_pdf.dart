@@ -116,15 +116,8 @@ class InvoiceTemplatesPdf {
         PdfService.brandFooter(),
       ]);
 
-  static pw.Widget _table(InvDoc d, double fs) => pw.Table.fromTextArray(
-        headers: d.columns.map(pdfText).toList(),
-        data: <List<String>>[for (final List<String> r in d.rows) r.map(pdfText).toList()],
-        headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: fs),
-        cellStyle: pw.TextStyle(fontSize: fs),
-        cellAlignment: pw.Alignment.centerRight,
-        headerAlignment: pw.Alignment.centerRight,
-        border: pw.TableBorder.all(width: 0.4),
-      );
+  // v120: جدول راست‌به‌چپ (ستون اول سمت راست)
+  static pw.Widget _table(InvDoc d, double fs) => PdfService.rtlTable(d.columns, d.rows, headerSize: fs, cellSize: fs);
 
   /// Roll paper: every row becomes a small stacked block (no wide table).
   static List<pw.Widget> _rollRows(InvDoc d, double fs) {

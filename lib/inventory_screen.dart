@@ -666,10 +666,13 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
       '${l['category_name'] ?? ''} • ${l['type_name'] ?? ''}${(l['base_type'] ?? '').toString().trim().isNotEmpty ? ' (${l['base_type']})' : ''}  •  کد ${l['code'] ?? '-'}',
       '$kindLabel ${jalaliDate(l['date'] as String)}'
           '${canPrice && kind != 3 ? '  •  بهای هر کیلو ${Fmt.money(_d(l['price']), label: false)}${rem > 1e-6 ? '  •  ارزش مانده ${Fmt.money(rem * _d(l['price']), label: false)}' : ''}' : ''}',
-      if (rem > 1e-6)
-        'گونی مانده: کوچک ${faNum(_d(l['small_left']))} / بزرگ ${faNum(_d(l['large_left']))}'
-            '${l['ounce'] != null ? '  •  انس ${faNum(l['ounce'] as num)}' : ''}'
-            '${l['gram'] != null ? '  •  گرم ${faNum(l['gram'] as num)}' : ''}',
+      if (rem > 1e-6) 'گونی مانده: کوچک ${faNum(_d(l['small_left']))} / بزرگ ${faNum(_d(l['large_left']))}',
+      // v120: انس و گرم همیشه دیده شود (حتی وقتی کل لات به فراوری/کوت‌ریزی/شکست رفته و موجودی انبار صفر است)
+      if (l['ounce'] != null || l['gram'] != null)
+        <String>[
+          if (l['ounce'] != null) 'انس ${faNum(l['ounce'] as num)}',
+          if (l['gram'] != null) 'گرم ${faNum(l['gram'] as num)}',
+        ].join('  •  '),
       if (isMix && _d(l['waste']) > 0.0005) 'ضایعات/خاک: ${faNum(_d(l['waste']))} کیلو',
       if (isMix && _d(l['waste']) < -0.0005) 'زیادبود وزن: ${faNum(-_d(l['waste']))} کیلو', // v100
       // جزئیات برون‌سپاری / فراوری هر برچسب

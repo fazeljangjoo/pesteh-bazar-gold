@@ -145,6 +145,9 @@ class PdfService {
     bool pageNumbers = false,
     List<String> signatures = const <String>[],
     String footnote = '',
+    // v120: جدول‌های خلاصه پیش از جدول اصلی (مثلاً تراز فهرست پرداخت صراف)
+    List<({String title, List<String> headers, List<List<String>> rows})> preTables =
+        const <({String title, List<String> headers, List<List<String>> rows})>[],
   }) async {
     await _ensureFonts();
     final doc = pw.Document(theme: _theme());
@@ -171,6 +174,12 @@ class PdfService {
               decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.5), borderRadius: pw.BorderRadius.circular(6)),
               child: pw.Column(children: [for (final List<String> e in kv) _kv(e[0], e[1], bold: e.length > 2)]),
             ),
+          for (final t in preTables) ...<pw.Widget>[
+            if (t.title.isNotEmpty) rtlLine(t.title, pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 4),
+            rtlTable(t.headers, t.rows, headerSize: 9.5, cellSize: 9),
+            pw.SizedBox(height: 12),
+          ],
           if (rows.isEmpty)
             rtlLine('موردی یافت نشد', const pw.TextStyle(fontSize: 10))
           else
@@ -351,15 +360,7 @@ class PdfService {
           ),
           pw.SizedBox(height: 16),
           if (rows.length > 1)
-            pw.Table.fromTextArray(
-              headers: rows.first.map(pdfText).toList(),
-              data: rows.skip(1).map((r) => r.map(pdfText).toList()).toList(),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              cellAlignment: pw.Alignment.centerRight,
-              headerAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(width: 0.4),
-            )
+            rtlTable(rows.first, rows.skip(1).toList(), headerSize: 10, cellSize: 9) // v120: راست‌به‌چپ
           else
             pw.Text(pdfText('تراکنشی ثبت نشده است')),
         ],
@@ -401,15 +402,7 @@ class PdfService {
             pw.Text(pdfText(sec.heading), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 6),
             if (sec.rows.length > 1)
-              pw.Table.fromTextArray(
-                headers: sec.rows.first.map(pdfText).toList(),
-                data: sec.rows.skip(1).map((r) => r.map(pdfText).toList()).toList(),
-                headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-                cellStyle: const pw.TextStyle(fontSize: 8.5),
-                cellAlignment: pw.Alignment.centerRight,
-                headerAlignment: pw.Alignment.centerRight,
-                border: pw.TableBorder.all(width: 0.4),
-              )
+              rtlTable(sec.rows.first, sec.rows.skip(1).toList()) // v120: راست‌به‌چپ
             else
               pw.Text(pdfText('موردی ثبت نشده است')),
           ],
@@ -446,15 +439,7 @@ class PdfService {
           for (final s in summary) _kv(s.$1, s.$2, bold: true),
           pw.SizedBox(height: 8),
           if (rows.length > 1)
-            pw.Table.fromTextArray(
-              headers: rows.first.map(pdfText).toList(),
-              data: rows.skip(1).map((r) => r.map(pdfText).toList()).toList(),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 8.5),
-              cellAlignment: pw.Alignment.centerRight,
-              headerAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(width: 0.4),
-            )
+            rtlTable(rows.first, rows.skip(1).toList()) // v120: راست‌به‌چپ
           else
             pw.Text(pdfText('تراکنشی در این بازه ثبت نشده است')),
         ],
@@ -490,15 +475,7 @@ class PdfService {
           _kv('جمع کل', Fmt.money(grandTotal), bold: true),
           pw.SizedBox(height: 12),
           if (tableRows.length > 1)
-            pw.Table.fromTextArray(
-              headers: tableRows.first.map(pdfText).toList(),
-              data: tableRows.skip(1).map((r) => r.map(pdfText).toList()).toList(),
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 8),
-              cellAlignment: pw.Alignment.centerRight,
-              headerAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(width: 0.4),
-            )
+            rtlTable(tableRows.first, tableRows.skip(1).toList(), cellSize: 8) // v120: راست‌به‌چپ
           else
             pw.Text(pdfText('در این بازه تراکنشی یافت نشد')),
         ],
@@ -706,15 +683,7 @@ class PdfService {
             ),
             pw.SizedBox(height: 10),
           ],
-          pw.Table.fromTextArray(
-            headers: headers.map(pdfText).toList(),
-            data: [row.map(pdfText).toList()],
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            cellAlignment: pw.Alignment.centerRight,
-            headerAlignment: pw.Alignment.centerRight,
-            border: pw.TableBorder.all(width: 0.4),
-          ),
+          rtlTable(headers, [row], cellSize: 9), // v120: راست‌به‌چپ
           pw.SizedBox(height: 12),
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
@@ -731,15 +700,7 @@ class PdfService {
             pw.SizedBox(height: 12),
             pw.Text(pdfText('مشخصات جنس'), style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
             pw.SizedBox(height: 4),
-            pw.Table.fromTextArray(
-              headers: [pdfText('مشخصه'), pdfText('مقدار')],
-              data: [for (final r in specs) [pdfText(r[0]), pdfText(r[1])]],
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              cellAlignment: pw.Alignment.centerRight,
-              headerAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(width: 0.4),
-            ),
+            rtlTable(const ['مشخصه', 'مقدار'], [for (final r in specs) [r[0], r[1]]], cellSize: 9), // v120: راست‌به‌چپ
           ],
           pw.SizedBox(height: 14),
           pw.Container(
@@ -823,15 +784,7 @@ class PdfService {
             child: pw.Column(children: [for (final h in header) _kv(h[0], h[1])]),
           ),
           pw.SizedBox(height: 14),
-          pw.Table.fromTextArray(
-            headers: columns.map(pdfText).toList(),
-            data: [for (final r in rows) r.map(pdfText).toList()],
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            cellAlignment: pw.Alignment.centerRight,
-            headerAlignment: pw.Alignment.centerRight,
-            border: pw.TableBorder.all(width: 0.4),
-          ),
+          rtlTable(columns, rows, cellSize: 9), // v120: راست‌به‌چپ
           pw.SizedBox(height: 12),
           pw.Container(
             padding: const pw.EdgeInsets.all(10),

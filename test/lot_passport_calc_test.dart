@@ -46,6 +46,7 @@ Map<String, dynamic> _chain() => <String, dynamic>{
     };
 
 void main() {
+  mainV120();
   test('v115: chain → steps from purchases to the sold lot, mixes merged, yield computed', () {
     final List<PassportStep> s = passportStepsFromChain(_chain());
     expect(s.map((PassportStep x) => x.kind).toList(), <String>['purchase', 'purchase', 'mix', 'separation', 'lot']);
@@ -101,5 +102,17 @@ void main() {
   test('v115: passportKg', () {
     expect(passportKg(1250), '1250 کیلو');
     expect(passportKg(12.25), '12.3 کیلو');
+  });
+}
+
+
+// v120: کنار هر کد نام فروشنده (یا اگر نام فروشنده نیست، دسته و نوع لات) دیده شود.
+void mainV120() {
+  test('v120: inputs/outputs show seller or lot name next to the code', () {
+    final List<PassportStep> s = passportStepsFromChain(_chain());
+    expect(s[2].title, 'کوت‌ریزی (مخلوط) ⇐ لات M-3 (اکبری مخلوط)'); // مخلوط بدون فروشنده ⇒ نام لات
+    expect(s[2].details.last, 'ورودی‌ها: A-1 (حسن): 600 کیلو، A-2 (رضا): 400 کیلو');
+    expect(s[3].details.first, 'ورودی: M-3 (اکبری مخلوط): 1000 کیلو');
+    expect(s[3].details[1], 'خروجی: S-7 (اکبری خندان): 800 کیلو');
   });
 }

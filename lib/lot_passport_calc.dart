@@ -131,6 +131,15 @@ List<PassportStep> passportStepsFromChain(Map<String, dynamic> r) {
 
   double lotKg(String k) => k == root ? _n(lot['net_weight']) : _n(node(k)['kg']);
 
+  // v120: کنار هر کد، نام فروشندهٔ لات (یا اگر نام فروشنده نیست/دسترسی ندارد، نام لات = دسته و نوع)
+  String sellerOf(String k) => k == root ? _s(lot['seller']) : _s(meta(k)['seller']);
+  String whoOf(String k) => _named(sellerOf(k)) ? sellerOf(k) : typeOf(k);
+  String lotRef(String k) {
+    final String c = codeOf(k), w = whoOf(k);
+    if (c.isEmpty) return w.isNotEmpty ? w : _s(node(k)['label']);
+    return w.isEmpty ? c : '$c ($w)';
+  }
+
   // لات‌هایی که فقط از یک «خرید» با همان شناسه آمده‌اند ⇒ با مرحلهٔ خرید یکی می‌شوند
   final Set<String> merged = <String>{};
   for (final String k in depth.keys) {
@@ -150,10 +159,7 @@ List<PassportStep> passportStepsFromChain(Map<String, dynamic> r) {
     });
 
   String inputLine(Map<String, dynamic> e) {
-    final String f = '${e['from']}';
-    final String c = codeOf(f);
-    final String name = c.isNotEmpty ? c : _s(node(f)['label']);
-    return '$name: ${passportKg(_n(e['kg']))}';
+    return '${lotRef('${e['from']}')}: ${passportKg(_n(e['kg']))}'; // v120: کد + فروشنده/نام لات
   }
 
   final List<PassportStep> out = <PassportStep>[];
@@ -180,16 +186,16 @@ List<PassportStep> passportStepsFromChain(Map<String, dynamic> r) {
     } else if (kind == 'lot' || kind == 'mix') {
       final List<Map<String, dynamic>> ins = inE[k] ?? const <Map<String, dynamic>>[];
       final bool mix = kind == 'mix';
-      final String seller = _s(m['seller']);
+      final String seller = sellerOf(k);
       out.add(PassportStep(
         kind: mix ? 'mix' : 'lot',
-        title: mix ? 'کوت‌ریزی (مخلوط) ⇐ لات ${codeOf(k)}' : 'لات ${codeOf(k)}',
+        title: mix ? 'کوت‌ریزی (مخلوط) ⇐ لات ${lotRef(k)}' : 'لات ${lotRef(k)}', // v120: با نام فروشنده/لات
         code: codeOf(k),
         date: k == root ? _s(lot['date']) : date,
         kg: lotKg(k),
         details: <String>[
-          if (typeOf(k).isNotEmpty) typeOf(k),
-          if (!mix && _named(seller) && ins.isEmpty) 'طرف: $seller',
+          if (typeOf(k).isNotEmpty) 'دسته و نوع: ${typeOf(k)}',
+          if (!mix && _named(seller)) 'فروشنده: $seller',
           if (mix && ins.isNotEmpty) 'ورودی‌ها: ${ins.map(inputLine).join('، ')}',
         ],
         lotKey: k,
@@ -207,7 +213,7 @@ List<PassportStep> passportStepsFromChain(Map<String, dynamic> r) {
         kg: inKg > 0 ? inKg : _n(n['kg']),
         details: <String>[
           if (ins.isNotEmpty) 'ورودی: ${ins.map(inputLine).join('، ')}',
-          if (outs.isNotEmpty) 'خروجی: ${outs.map((Map<String, dynamic> e) => '${codeOf('${e['to']}')}: ${passportKg(_n(e['kg']))}').join('، ')}',
+          if (outs.isNotEmpty) 'خروجی: ${outs.map((Map<String, dynamic> e) => '${lotRef('${e['to']}')}: ${passportKg(_n(e['kg']))}').join('، ')}',
           if (kind == 'workshop_outside' && _named(party)) 'نزد: $party',
         ],
         yieldPct: inKg > 0 && outKg > 0 ? outKg / inKg * 100 : null,

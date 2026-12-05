@@ -104,12 +104,7 @@ class WeighDocs {
         _kv('شمارهٔ پلاک', _s(d['vehicle_plate'])),
         _kv('راننده', _s(d['driver_name'])),
         pw.SizedBox(height: 8),
-        pw.TableHelper.fromTextArray(
-          headers: <String>['نوع', 'کد', 'کیلو (خالص)', 'گونی'],
-          data: rows,
-          cellStyle: const pw.TextStyle(fontSize: 9),
-          headerStyle: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-        ),
+        PdfService.rtlTable(<String>['نوع', 'کد', 'کیلو (خالص)', 'گونی'], rows, headerSize: 9, cellSize: 9), // v120: راست‌به‌چپ
         pw.SizedBox(height: 6),
         _kv('جمع وزن خالص', Fmt.kg(totalKg), bold: true),
         pw.SizedBox(height: 24),

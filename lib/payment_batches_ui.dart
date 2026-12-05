@@ -954,13 +954,56 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
         ],
     ];
     await _export(excel, 'گزارش فهرست ${_b?['title'] ?? ''}', '${_isXch ? 'صراف «$_agent»' : 'پرداخت خودمان'} • ${_jd(_b?['date'])}', headers, rows,
-        'payment_batch');
+        'payment_batch', summary: _balanceTable());
   }
 
-  Future<void> _export(bool excel, String title, String subtitle, List<String> headers, List<List<String>> rows, String prefix) async {
+  /// v120: تراز فهرست به تفکیک ارز: قرار بود واریز شود = تأییدشده + برگشت‌خورده + ماندهٔ باز.
+  /// برگشت‌خورده (ماندهٔ ردیف‌های بسته‌شده) با همان ارزی نوشته می‌شود که به حساب صراف برگشته (ارز تأمین ردیف).
+  ({String title, List<String> headers, List<List<String>> rows}) _balanceTable() {
+    final Map<String, List<double>> g = <String, List<double>>{}; // payCcy|fundCcy ⇒ [قرار, تأیید, برگشت(ارز واریز), برگشت(ارز تأمین), باز]
+    for (final BatchLine l in _ls) {
+      final List<double> a = g.putIfAbsent('${l.payCcy}|${l.fundCcy}', () => <double>[0, 0, 0, 0, 0]);
+      a[0] += l.payAmount;
+      a[1] += l.paidPay;
+      if (l.closed) {
+        a[2] += l.unpaidPay;
+        a[3] += l.fundOf(l.unpaidPay);
+      }
+      a[4] += l.leftPay;
+    }
+    final String back = _isXch ? 'برگشت به حساب صراف' : 'برگشت‌خورده (بسته‌شده)';
+    final List<List<String>> rows = <List<String>>[];
+    for (final MapEntry<String, List<double>> e in g.entries) {
+      final List<String> k = e.key.split('|');
+      final List<double> a = e.value;
+      final String pay = k[0], fund = k[1];
+      final String backTxt = a[2] <= 0.0001
+          ? '—'
+          : (pay == fund ? batchAmount(pay, a[2]) : '${batchAmount(fund, a[3])}  (معادل ${batchAmount(pay, a[2])})');
+      final bool ok = (a[0] - a[1] - a[2] - a[4]).abs() <= (pay == 'IRR' ? 10 : 0.01);
+      rows.add(<String>[
+        pay == 'IRR' ? 'ریال' : pay,
+        batchAmount(pay, a[0]),
+        batchAmount(pay, a[1]),
+        backTxt,
+        a[2] <= 0.0001 ? '—' : (fund == 'IRR' ? 'ریال' : fund),
+        batchAmount(pay, a[4]),
+        ok ? 'تراز است' : 'اختلاف ${batchAmount(pay, a[0] - a[1] - a[2] - a[4])}',
+      ]);
+    }
+    return (
+      title: 'تراز فهرست (قرار بود واریز شود = تأییدشده + $back + ماندهٔ باز)',
+      headers: <String>['ارز واریز', 'قرار بود واریز شود', 'واریزی تأییدشده', back, 'ارز برگشت', 'ماندهٔ باز (در انتظار)', 'تطبیق'],
+      rows: rows,
+    );
+  }
+
+  Future<void> _export(bool excel, String title, String subtitle, List<String> headers, List<List<String>> rows, String prefix,
+      {({String title, List<String> headers, List<List<String>> rows})? summary}) async {
     try {
       if (excel) {
         final File f = await ExcelIo.exportSheets(<({String name, List<List<String>> rows})>[
+          if (summary != null) (name: 'تراز', rows: <List<String>>[summary.headers, ...summary.rows]), // v120
           (name: 'فهرست', rows: <List<String>>[headers, ...rows]),
         ], filePrefix: prefix);
         if (mounted) await ExcelIo.saveOrShare(context, f);
@@ -968,8 +1011,9 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
         final File f = await PdfService.buildTableReport(
             title: title,
             subtitle: subtitle,
-            headers: headers.reversed.toList(),
-            rows: <List<String>>[for (final List<String> r in rows) r.reversed.toList()],
+            headers: headers, // v120: بدون برعکس‌کردن دوباره (rtlTable خودش راست‌به‌چپ می‌چیند)
+            rows: rows,
+            preTables: <({String title, List<String> headers, List<List<String>> rows})>[if (summary != null) summary], // v120: تراز
             filePrefix: prefix,
             pageNumbers: true);
         if (mounted) await PdfOutput.show(context, f);

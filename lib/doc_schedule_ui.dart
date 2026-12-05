@@ -214,8 +214,8 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
         final File f = await PdfService.buildTableReport(
             title: title,
             subtitle: '${(_goods ?? '').isEmpty ? '' : '$_goods\n'}مبلغ فاکتور ${_amt(_doc.total4)} •نوع پرداخت: ${_kind == 'lump' ? 'یکجا' : 'مرحله‌ای'} • ماندهٔ سررسیدها ${_amt(open)}',
-            headers: _headers.reversed.toList(),
-            rows: <List<String>>[for (final List<String> r in _rows()) r.reversed.toList()],
+            headers: _headers, // v120: rtlTable خودش ستون اول را راست می‌گذارد (برعکس دوباره ⇒ جدول چپ‌به‌راست می‌شد)
+            rows: _rows(),
             filePrefix: 'doc_schedule',
             pageNumbers: true);
         if (mounted) await PdfOutput.show(context, f);

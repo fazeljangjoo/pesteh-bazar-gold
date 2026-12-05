@@ -362,15 +362,11 @@ class OfficialInvoicePdf {
           ]),
         ]),
         pw.SizedBox(height: 8),
-        pw.Table.fromTextArray(
-          headers: <String>['ردیف', 'شرح کالا', 'مقدار (کیلوگرم)', 'فی (${Fmt.unitLabel()})', 'مبلغ (${Fmt.unitLabel()})', 'تخفیف (${Fmt.unitLabel()})', 'مبلغ پس از تخفیف', 'مالیات (${Fmt.unitLabel()})', 'جمع (${Fmt.unitLabel()})'].map(pdfText).toList(),
-          data: <List<String>>[for (final List<String> r in rows) r.map(pdfText).toList()],
-          headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8),
-          cellStyle: const pw.TextStyle(fontSize: 8),
-          cellAlignment: pw.Alignment.centerRight,
-          headerAlignment: pw.Alignment.centerRight,
-          border: pw.TableBorder.all(width: 0.4),
-        ),
+        PdfService.rtlTable( // v120: جدول راست‌به‌چپ (ردیف سمت راست)
+            <String>['ردیف', 'شرح کالا', 'مقدار (کیلوگرم)', 'فی (${Fmt.unitLabel()})', 'مبلغ (${Fmt.unitLabel()})', 'تخفیف (${Fmt.unitLabel()})', 'مبلغ پس از تخفیف', 'مالیات (${Fmt.unitLabel()})', 'جمع (${Fmt.unitLabel()})'],
+            rows,
+            headerSize: 8,
+            cellSize: 8),
         pw.SizedBox(height: 8),
         pw.Container(
           padding: const pw.EdgeInsets.all(6),

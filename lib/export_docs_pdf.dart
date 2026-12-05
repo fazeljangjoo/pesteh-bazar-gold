@@ -82,15 +82,8 @@ class ExportDocsPdf {
         if (rows.isEmpty)
           pw.Text(pdfText('اقلامی برای این فروش ثبت نشده است'))
         else
-          pw.Table.fromTextArray(
-            headers: <String>['ردیف', 'کد لات', 'نوع محصول', 'وزن خالص (کیلو)', 'تعداد گونی'].map(pdfText).toList(),
-            data: rows.map((List<String> r) => r.map(pdfText).toList()).toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            cellAlignment: pw.Alignment.centerRight,
-            headerAlignment: pw.Alignment.centerRight,
-            border: pw.TableBorder.all(width: 0.4),
-          ),
+          PdfService.rtlTable(<String>['ردیف', 'کد لات', 'نوع محصول', 'وزن خالص (کیلو)', 'تعداد گونی'], rows,
+              headerSize: 9, cellSize: 9), // v120: جدول راست‌به‌چپ (ردیف سمت راست)
         pw.SizedBox(height: 10),
         _kv('جمع وزن خالص (کیلو)', _kg(net)),
         _kv('تعداد کل بسته', pkgs > 0 ? '$pkgs' : ''),

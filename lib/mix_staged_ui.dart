@@ -4,12 +4,15 @@
 //   بسته ⇒ «ویرایش کامل» همان صفحه (mixes.edit): ورودی‌ها، خروجی‌ها، هزینه‌ها؛ خروجیِ مصرف‌شده ⇒ وزن ≥ مصرف و تعداد ثابت.
 // خروجی‌ها مثل فرم خرید: انس، گرم، درصدها با «گرم مغز» هر درصد (بخش درصدهای فرم خرید، بدون قیمت‌گذاری). همه اختیاری.
 import 'dart:convert';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 
 import 'db.dart';
 import 'fmt.dart' show Fmt, MoneyField;
 import 'mix_form.dart' show MixForm;
+import 'pdf_output.dart';
+import 'pdf_service.dart';
 import 'purchase_pct_ui.dart' show PurchasePctCtl, PurchasePctSection;
 import 'returns_ui.dart' show ReturnsHelp;
 import 'separation_form.dart' show SeparationsScreen;
@@ -508,6 +511,53 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
     return '$who · ${l['code'] ?? ''} · ${faNum(_avail(ReturnsHelp.d(l['id']).toInt()))} کیلو';
   }
 
+  /// v120: چاپ لات‌های ورودی (حوالهٔ انبار برای کوت‌ریختن) پیش از گزارش پایانی. بدون مبلغ.
+  Future<void> _printInputs() async {
+    final List<_InRow> ins = _ins.where((_InRow r) => r.lot != null).toList();
+    if (ins.isEmpty) return snack(context, 'هنوز لات ورودی انتخاب نشده است');
+    String s(Object? v) => '${v ?? ''}'.trim();
+    String n(String t) => (parseNum(t) ?? 0) == 0 ? '' : faNum(parseNum(t)!);
+    String q(Object? v) => v == null || ReturnsHelp.d(v) <= 0 ? '' : faNum(ReturnsHelp.d(v), dec: 2);
+    final List<List<String>> rows = <List<String>>[
+      for (int i = 0; i < ins.length; i++)
+        () {
+          final Map<String, dynamic> l = _lots[ins[i].lot] ?? <String, dynamic>{};
+          return <String>[
+            faNum(i + 1),
+            s(l['code']),
+            s(l['seller']),
+            s(l['category_name']),
+            s(l['type_name']),
+            n(ins[i].kg.text),
+            n(ins[i].small.text),
+            n(ins[i].large.text),
+            q(l['ounce']),
+            q(l['gram']),
+          ];
+        }(),
+    ];
+    try {
+      final File f = await PdfService.buildTableReport(
+        title: 'لات‌های ورودی ${_noun(_kind)} ${s(_info?['code'])}',
+        subtitle: 'برای تحویل به انبار جهت ${_kind == 'sep' ? 'جداسازی' : 'کوت‌ریختن'}',
+        kv: <List<String>>[
+          <String>[_noun(_kind), '${s(_info?['code'])} — ${s(_info?['type_name'])}'],
+          <String>['تاریخ شروع', jalaliDate(s(_info?['date']))],
+          <String>['تعداد لات', faNum(ins.length)],
+          <String>['جمع وزن ورودی', '${faNum(_inKg)} کیلو', 'b'],
+        ],
+        headers: const <String>['ردیف', 'کد', 'فروشنده', 'دسته', 'نوع', 'وزن (کیلو)', 'گونی کوچک', 'گونی بزرگ', 'انس', 'گرم'],
+        rows: rows,
+        filePrefix: 'mix_inputs',
+        pageNumbers: true,
+        signatures: const <String>['تحویل‌دهنده', 'انباردار'],
+      );
+      if (mounted) await PdfOutput.show(context, f);
+    } catch (e) {
+      if (mounted) snack(context, 'ساخت PDF ناموفق بود: $e');
+    }
+  }
+
   /// v119: مشخصات لات انتخاب‌شده زیر آن (فروشنده، دسته، نوع، کد، موجودی، عدل، گرم، انس).
   Widget _lotBox(Map<String, dynamic> l) {
     final ThemeData th = Theme.of(context);
@@ -667,7 +717,9 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
     final MixStagedCost c = mixStagedCost(_inKg, _inValue, _outKg, cpk, extra);
     final bool over = _outKg - _inKg > 0.0015;
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: <Widget>[
+        IconButton(tooltip: 'چاپ لات‌های ورودی (برای انبار)', icon: const Icon(Icons.print_outlined), onPressed: _printInputs), // v120
+      ]),
       body: Form(
         key: _form,
         child: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
@@ -690,7 +742,11 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
           for (int i = 0; i < _ins.length; i++) _inCard(i),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(onPressed: () => setState(() => _ins.add(_InRow())), icon: const Icon(Icons.add), label: const Text('افزودن لات ورودی')),
+            child: Wrap(spacing: 8, children: <Widget>[
+              TextButton.icon(onPressed: () => setState(() => _ins.add(_InRow())), icon: const Icon(Icons.add), label: const Text('افزودن لات ورودی')),
+              // v120: چاپ ورودی‌ها برای انبار پیش از گزارش پایانی
+              OutlinedButton.icon(onPressed: _printInputs, icon: const Icon(Icons.print_outlined), label: const Text('چاپ لات‌های ورودی برای انبار')),
+            ]),
           ),
           infoRow('جمع ورودی', '${faNum(_inKg)} کیلو'),
           sectionTitle(context, 'خروجی‌ها'),

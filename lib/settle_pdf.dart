@@ -23,15 +23,8 @@ pw.Widget _kv(String k, String v, {bool bold = false}) => pw.Padding(
       ]),
     );
 
-pw.Widget _table(List<List<String>> rows) => pw.Table.fromTextArray(
-      headers: rows.first.map(pdfText).toList(),
-      data: rows.skip(1).map((List<String> r) => r.map(pdfText).toList()).toList(),
-      headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 8.5),
-      cellStyle: const pw.TextStyle(fontSize: 8),
-      cellAlignment: pw.Alignment.centerRight,
-      headerAlignment: pw.Alignment.centerRight,
-      border: pw.TableBorder.all(width: 0.4),
-    );
+// v120: جدول راست‌به‌چپ (ستون اول سمت راست)
+pw.Widget _table(List<List<String>> rows) => PdfService.rtlTable(rows.first, rows.skip(1).toList(), headerSize: 8.5, cellSize: 8);
 
 Future<pw.Widget> _header(String title, String subtitle) async {
   CompanyProfile? cp;

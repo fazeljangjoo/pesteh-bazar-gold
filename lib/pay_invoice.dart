@@ -93,22 +93,22 @@ class PayInvoice {
           ),
         ]),
         pw.SizedBox(height: 14),
-        pw.Table(
+        pw.Directionality(textDirection: pw.TextDirection.ltr, child: pw.Table(
           border: border,
-          columnWidths: {0: const pw.FlexColumnWidth(3), 1: const pw.FlexColumnWidth(1.5)},
+          columnWidths: {0: const pw.FlexColumnWidth(1.5), 1: const pw.FlexColumnWidth(3)}, // v120: شرح سمت راست (pw.Table از چپ می‌چیند)
           children: [
             pw.TableRow(
               decoration: const pw.BoxDecoration(color: PdfColors.grey200),
-              children: [_cell('شرح', bold: true), _cell('مبلغ', bold: true, right: false)],
+              children: [_cell('مبلغ', bold: true, right: false), _cell('شرح', bold: true)],
             ),
             for (final l in lines.where((l) => l['kind'] != 'total'))
-              pw.TableRow(children: [_cell('${l['label'] ?? ''}'), _cell(_money(l['amount']), right: false)]),
+              pw.TableRow(children: [_cell(_money(l['amount']), right: false), _cell('${l['label'] ?? ''}')]),
             pw.TableRow(
               decoration: const pw.BoxDecoration(color: PdfColors.grey100),
-              children: [_cell('جمع کل (قابل پرداخت)', bold: true), _cell(_money(total), bold: true, right: false)],
+              children: [_cell(_money(total), bold: true, right: false), _cell('جمع کل (قابل پرداخت)', bold: true)],
             ),
           ],
-        ),
+        )),
         pw.SizedBox(height: 12),
         if (periods.isNotEmpty) ...[
           pw.Text(pdfText('دوره‌های خریداری‌شده:'), style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
