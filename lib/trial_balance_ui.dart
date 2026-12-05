@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 
 import 'excel_io.dart';
+import 'ledger_labels.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'utils.dart';
@@ -17,7 +18,7 @@ import 'widgets.dart';
 const Map<String, String> kTbLevels = <String, String>{'1': 'گروه', '2': 'کل', '3': 'معین', 'tafsili': 'تفصیلی'};
 const Map<String, String> kTbStatuses = <String, String>{'posted': 'ثبت‌شده (موقت+قطعی)', 'final': 'فقط قطعی', 'all': 'همه (با پیش‌نویس)'};
 
-String _m(dynamic v) => Fmt.money(((v is num) ? v : num.tryParse('${v ?? 0}') ?? 0).toDouble(), label: false);
+String _m(dynamic v) => voucherMoney(v); // v107: server amounts are integer rial (was read as the stored unit)
 String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 /// Plain table form shared by screen, PDF and Excel.
@@ -27,12 +28,13 @@ class TrialTable {
     final bool taf = rep['level'] == 'tafsili';
     return <String>[
       'کد',
-      'نام',
+      'نام حساب',
       if (taf) 'تفصیلی',
-      if (cols == 6) ...<String>['اول دوره بد', 'اول دوره بس'],
-      if (cols >= 4) ...<String>['گردش بد', 'گردش بس'],
-      'مانده بد',
-      'مانده بس',
+      // v107: Persian headers with the amount unit
+      if (cols == 6) ...<String>[withUnit('اول دوره بدهکار'), withUnit('اول دوره بستانکار')],
+      if (cols >= 4) ...<String>[withUnit('گردش بدهکار'), withUnit('گردش بستانکار')],
+      withUnit('مانده بدهکار'),
+      withUnit('مانده بستانکار'),
     ];
   }
 
@@ -138,7 +140,7 @@ class _TrialBalanceScreenState extends State<TrialBalanceScreen> {
     _load();
   }
 
-  String get _subtitle => 'سطح ${kTbLevels[_level]} · ${_cols == 2 ? 'دو' : (_cols == 4 ? 'چهار' : 'شش')} ستونی · ${kTbStatuses[_status]}'
+  String get _subtitle => 'سطح ${kTbLevels[_level]} · ${_cols == 2 ? 'دو' : (_cols == 4 ? 'چهار' : 'شش')} ستونی · ${kTbStatuses[_status]} · مبالغ به ${Fmt.unitLabel()}'
       '${_from == null && _to == null ? '' : ' · ${_from == null ? '-' : jalaliDateFromDt(_from!)} تا ${_to == null ? '-' : jalaliDateFromDt(_to!)}'}';
 
   Future<void> _pdf() async {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 
 import 'excel_io.dart';
+import 'ledger_labels.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
@@ -13,7 +14,7 @@ import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'widgets.dart';
 
 /// S17.T17.2b — VAT report screen (server actions `reports.vat` + `vat.settle`, gold only, perm `tax.view`).
-/// All amounts come from the server in integer rial (DECISIONS §B / Q1) and are shown as rial.
+/// All amounts come from the server in integer rial (DECISIONS §B / Q1) and are converted from rial to the display unit (v107).
 /// `VatReportData.docsTable()/linesTable()/kv` are plain tables shared by screen, PDF and Excel.
 
 const List<List<String>> kVatPeriods = <List<String>>[
@@ -42,7 +43,7 @@ const Map<String, String> kVatStatuses = <String, String>{
 };
 
 double _d(dynamic v) => ReturnsHelp.d(v);
-String _m(dynamic v) => Fmt.money(_d(v), label: false);
+String _m(dynamic v) => voucherMoney(_d(v)); // v107: reports.vat amounts are integer rial (`unit: 'rial'`), not the stored unit
 String _jd(dynamic iso) => (iso == null || '$iso'.isEmpty) ? '-' : jalaliDate('$iso');
 String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -106,7 +107,7 @@ class VatReportData {
                 _jd(r['date']),
                 r['number'] == null ? '-' : faNum(_d(r['number']), dec: 0),
                 '${r['side']}' == 'output' ? 'ستانده (فروش)' : 'مالیات خرید',
-                '${r['source_type'] ?? ''}',
+                voucherSourceFa(r['source_type'], row: r), // v107: Persian label
                 '${r['description'] ?? ''}',
                 _m(r['amount']),
               ])
@@ -229,7 +230,7 @@ class _VatReportScreenState extends State<VatReportScreen> {
     try {
       final Map<String, dynamic> r = await StockApi.call('vat.settle', p);
       if (!mounted) return;
-      snack(context, 'سند تسویه ثبت شد — مبلغ ${Fmt.money(_d(r['amount']))}');
+      snack(context, 'سند تسویه ثبت شد — مبلغ ${voucherMoneyLabel(r['amount'])}');
       _load();
     } on StockApiException catch (e) {
       if (mounted) snack(context, e.message);

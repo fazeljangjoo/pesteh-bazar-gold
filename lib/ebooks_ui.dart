@@ -119,8 +119,10 @@ class _EBooksScreenState extends State<EBooksScreen> {
       List<List<String>> rows = _ledgerRows(h);
       if (journal) {
         final Map<String, dynamic> p = _params();
+        // v107: always the e-book's fiscal year (resolved by the server), so opening/closing vouchers are counted the same way as in the trial balance
+        final dynamic fyId = p['fiscal_year_id'] ?? (h['fiscal_year'] as Map?)?['id'];
         final Map<String, dynamic> jr = await StockApi.call('reports.journal', <String, dynamic>{
-          if (p['fiscal_year_id'] != null) 'fiscal_year_id': p['fiscal_year_id'],
+          if (fyId != null) 'fiscal_year_id': fyId,
           'from': h['from'],
           'to': h['to'],
           'status': _finalOnly ? 'final' : 'posted',
@@ -128,8 +130,8 @@ class _EBooksScreenState extends State<EBooksScreen> {
           'offset': 0,
           'csv': 1,
         });
-        headers = LedgerTables.journalHeaders;
-        rows = LedgerTables.journalRows(jr);
+        headers = LedgerTables.journalHeadersIn('ریال'); // v107: the e-book stays in rial (subtitle «مبالغ به ریال»)
+        rows = LedgerTables.journalRows(jr, money: _em);
       }
       if (!mounted) return;
       setState(() => _head = h);

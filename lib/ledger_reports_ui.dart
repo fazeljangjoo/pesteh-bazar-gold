@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 
 import 'excel_io.dart';
+import 'ledger_labels.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'utils.dart';
@@ -12,77 +13,87 @@ import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'widgets.dart';
 
 /// S18.T18.1 — journal (روزنامه), general/subsidiary ledger (کل/معین) and tafsili statement (gold, perm accounting.view).
-/// Server actions: reports.journal | reports.ledger | reports.tafsili. Amounts are integer rial, shown as rial.
+/// Server actions: reports.journal | reports.ledger | reports.tafsili. Amounts are integer rial, shown in the company display unit (v107: `from: 'rial'`).
 /// The ledger level is simply the level of the picked account (کل = level 2, معین = level 3); sub-accounts are listed for drill-down.
 /// Pagination: ledger/tafsili rows are appended with «بیشتر»; the server returns an exact running balance for every page.
 /// PDF/Excel export fetches the whole result (server csv-sized limit) through the same actions.
 
 const Map<String, String> kLrModes = <String, String>{'journal': 'روزنامه', 'ledger': 'دفتر کل/معین', 'tafsili': 'صورت‌حساب تفصیلی'};
 const Map<String, String> kLrStatuses = <String, String>{'posted': 'ثبت‌شده (موقت+قطعی)', 'final': 'فقط قطعی', 'all': 'همه (با پیش‌نویس)'};
-const Map<String, String> kLrSourceTypes = <String, String>{'manual': 'دستی'};
+const Map<String, String> kLrSourceTypes = kVoucherSourceFa; // v107: full Persian list (was only 'manual')
 const int kLrPage = 100;
 const int kLrExportMax = 20000;
 
-String _m(dynamic v) => Fmt.money(((v is num) ? v : num.tryParse('${v ?? 0}') ?? 0).toDouble(), label: false);
+// v107: amounts are integer rial from the server ⇒ convert from rial (was read as the tenant's stored unit ⇒ ×10 for toman tenants).
+String _m(dynamic v) => voucherMoney(v);
 int _i(dynamic v) => (v is num) ? v.toInt() : (int.tryParse('${v ?? 0}') ?? 0);
 String _jd(dynamic iso) => (iso == null || '$iso'.isEmpty) ? '-' : jalaliDate('$iso');
 String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-String _side(dynamic s) => s == 'debit' ? 'بد' : (s == 'credit' ? 'بس' : '-');
+String _side(dynamic s) => sideFa(s);
 List<Map<String, dynamic>> _list(dynamic v) => <Map<String, dynamic>>[
       for (final dynamic e in (v as List<dynamic>? ?? <dynamic>[])) Map<String, dynamic>.from(e as Map),
     ];
 
 /// Plain-table forms shared by screen, PDF and Excel.
+/// v107: Persian headers with the amount unit, Persian status/source labels, balance as amount + side; [money] lets the e-book keep rial.
 class LedgerTables {
-  static const List<String> lineHeaders = <String>['سند', 'تاریخ', 'حساب', 'تفصیلی', 'شرح', 'بدهکار', 'بستانکار', 'مانده', ''];
+  static List<String> lineHeadersIn(String unit) =>
+      <String>['سند', 'تاریخ', 'مبدأ', 'حساب', 'تفصیلی', 'شرح', 'بدهکار ($unit)', 'بستانکار ($unit)', 'مانده ($unit)', 'تشخیص'];
 
-  static List<String> _row(Map<String, dynamic> r) => <String>[
+  static List<String> get lineHeaders => lineHeadersIn(Fmt.unitLabel());
+
+  static List<String> _row(Map<String, dynamic> r, String Function(dynamic) m) => <String>[
         r['number'] == null ? 'پیش‌نویس' : faNum(_i(r['number']), dec: 0),
         _jd(r['date']),
+        voucherSourceFa(r['source_type'], row: r),
         '${r['account_code'] ?? ''} ${r['account_name'] ?? ''}'.trim(),
         '${r['tafsili_code'] ?? ''} ${r['tafsili_name'] ?? ''}'.trim(),
         '${(r['description'] ?? '') == '' ? (r['voucher_description'] ?? '') : r['description']}',
-        _m(r['debit']),
-        _m(r['credit']),
-        _m(((r['balance'] ?? 0) as num).abs()),
+        m(r['debit']),
+        m(r['credit']),
+        m(_i(r['balance']).abs()),
         _side(r['side']),
       ];
 
-  static List<List<String>> lineRows(Map<String, dynamic> rep) {
+  static List<List<String>> lineRows(Map<String, dynamic> rep, {String Function(dynamic) money = voucherMoney}) {
     final Map<String, dynamic> o = Map<String, dynamic>.from(rep['opening'] as Map? ?? <String, dynamic>{});
     final Map<String, dynamic> p = Map<String, dynamic>.from(rep['period'] as Map? ?? <String, dynamic>{});
     final Map<String, dynamic> c = Map<String, dynamic>.from(rep['closing'] as Map? ?? <String, dynamic>{});
+    List<String> total(String label, Map<String, dynamic> b) => <String>['', '', '', '', '', label, money(b['debit']), money(b['credit']), money(b['amount']), _side(b['side'])];
     final List<List<String>> rows = <List<String>>[
-      <String>['', '', '', '', 'مانده اول دوره', _m(o['debit']), _m(o['credit']), _m(o['amount']), _side(o['side'])],
-      for (final Map<String, dynamic> r in _list(rep['rows'])) _row(r),
-      <String>['', '', '', '', 'جمع گردش', _m(p['debit']), _m(p['credit']), _m(p['amount']), _side(p['side'])],
-      <String>['', '', '', '', 'مانده پایان', _m(c['debit']), _m(c['credit']), _m(c['amount']), _side(c['side'])],
+      total('مانده اول دوره', o),
+      for (final Map<String, dynamic> r in _list(rep['rows'])) _row(r, money),
+      total('جمع گردش', p),
+      total('مانده پایان', c),
     ];
     return rows;
   }
 
-  static const List<String> journalHeaders = <String>['سند', 'تاریخ', 'وضعیت', 'مبدأ', 'ردیف', 'حساب', 'تفصیلی', 'شرح', 'بدهکار', 'بستانکار'];
+  static List<String> journalHeadersIn(String unit) =>
+      <String>['سند', 'تاریخ', 'وضعیت', 'مبدأ', 'ردیف', 'حساب', 'تفصیلی', 'شرح', 'بدهکار ($unit)', 'بستانکار ($unit)'];
 
-  static List<List<String>> journalRows(Map<String, dynamic> rep) {
+  static List<String> get journalHeaders => journalHeadersIn(Fmt.unitLabel());
+
+  static List<List<String>> journalRows(Map<String, dynamic> rep, {String Function(dynamic) money = voucherMoney}) {
     final List<List<String>> rows = <List<String>>[];
     for (final Map<String, dynamic> h in _list(rep['items'])) {
       for (final Map<String, dynamic> l in _list(h['lines'])) {
         rows.add(<String>[
           h['number'] == null ? 'پیش‌نویس' : faNum(_i(h['number']), dec: 0),
           _jd(h['date']),
-          '${h['status'] ?? ''}',
-          '${h['source_type'] ?? ''}',
+          voucherStatusFa(h['status']),
+          voucherSourceFa(h['source_type'], row: h),
           faNum(_i(l['line_no']), dec: 0),
           '${l['account_code'] ?? ''} ${l['account_name'] ?? ''}'.trim(),
           '${l['tafsili_code'] ?? ''} ${l['tafsili_name'] ?? ''}'.trim(),
           '${(l['description'] ?? '') == '' ? (h['description'] ?? '') : l['description']}',
-          _m(l['debit']),
-          _m(l['credit']),
+          money(l['debit']),
+          money(l['credit']),
         ]);
       }
     }
     final Map<String, dynamic> t = Map<String, dynamic>.from(rep['totals'] as Map? ?? <String, dynamic>{});
-    rows.add(<String>['', '', '', '', '', '', '', 'جمع کل', _m(t['debit']), _m(t['credit'])]);
+    rows.add(<String>['', '', '', '', '', '', '', 'جمع کل', money(t['debit']), money(t['credit'])]);
     return rows;
   }
 }
@@ -225,6 +236,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
     final List<String> s = <String>[];
     if (_from != null || _to != null) s.add('از ${_from == null ? '-' : jalaliDateFromDt(_from!)} تا ${_to == null ? '-' : jalaliDateFromDt(_to!)}');
     s.add(kLrStatuses[_status] ?? '');
+    s.add('مبالغ به ${Fmt.unitLabel()}'); // v107
     return s.join(' · ');
   }
 
@@ -455,7 +467,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
       if (_mode == 'tafsili' && _list(_rep!['by_account']).isNotEmpty)
         Card(
           child: ExpansionTile(
-            title: const Text('تفکیک به تفکیک حساب'),
+            title: const Text('گردش به تفکیک حساب'),
             children: <Widget>[
               for (final Map<String, dynamic> b in _list(_rep!['by_account']))
                 ListTile(
@@ -475,12 +487,12 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
             subtitle: Text(<String>[
               if ('${r['tafsili_name'] ?? ''}'.isNotEmpty) '${r['tafsili_name']}',
               if ('${r['description'] ?? ''}'.isNotEmpty) '${r['description']}' else '${r['voucher_description'] ?? ''}',
-              if (r['source_type'] != 'manual') 'مبدأ: ${r['source_type']} ${r['source_id'] ?? ''}',
+              if (r['source_type'] != 'manual') 'مبدأ: ${voucherSourceFa(r['source_type'], row: r)}', // v107: Persian label, no raw code/id
             ].where((String s) => s.trim().isNotEmpty).join(' · ')),
             trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: <Widget>[
               if (_i(r['debit']) != 0) Text('بد ${_m(r['debit'])}', style: const TextStyle(fontSize: 12)),
               if (_i(r['credit']) != 0) Text('بس ${_m(r['credit'])}', style: const TextStyle(fontSize: 12)),
-              Text('${_m(((r['balance'] ?? 0) as num).abs())} ${_side(r['side'])}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              Text('${_m(_i(r['balance']).abs())} ${_side(r['side'])}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
             ]),
           ),
         ),
@@ -498,7 +510,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
       Card(
         child: ListTile(
           dense: true,
-          title: Text('جمع کل: بد ${_m(t['debit'])} · بس ${_m(t['credit'])}'),
+          title: Text('جمع کل (${Fmt.unitLabel()}): بد ${_m(t['debit'])} · بس ${_m(t['credit'])}'),
           trailing: Icon(t['balanced'] == true ? Icons.check_circle_outline : Icons.error_outline, color: t['balanced'] == true ? Colors.green : Colors.red),
         ),
       ),
@@ -506,7 +518,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
         Card(
           child: ExpansionTile(
             title: Text('${h['number'] == null ? 'پیش‌نویس' : 'سند ${faNum(_i(h['number']), dec: 0)}'} · ${_jd(h['date'])}'),
-            subtitle: Text('${h['description'] ?? ''}  (${h['status']}${h['source_type'] == 'manual' ? '' : ' · ${h['source_type']}'})'),
+            subtitle: Text('${h['description'] ?? ''}  (${voucherStatusFa(h['status'])}${h['source_type'] == 'manual' ? '' : ' · ${voucherSourceFa(h['source_type'], row: h)}'})'), // v107
             trailing: Text(_m(h['debit'])),
             children: <Widget>[
               for (final Map<String, dynamic> l in _list(h['lines']))

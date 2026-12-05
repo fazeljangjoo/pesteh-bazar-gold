@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 import 'form_layout.dart' show kWideForm;
 
+import 'ledger_labels.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
@@ -14,11 +15,11 @@ import 'widgets.dart';
 
 /// S16.T16.1b — vouchers (gold): list, editor (manual), detail (status/copy/delete/print). Online via StockApi.
 /// Server is the authority (balance, FY open, leaf accounts); the client only pre-checks balance for UX.
-const Map<String, String> _kStatusFa = <String, String>{
-  'draft': 'پیش‌نویس',
-  'temporary': 'موقت',
-  'final': 'قطعی',
-};
+/// v107: voucher amounts are integer rial ⇒ shown via voucherMoney (from: 'rial'); the editor takes and totals rial as typed.
+const Map<String, String> _kStatusFa = kVoucherStatusFa;
+
+/// v107: editor amounts are typed in rial (sent as-is) ⇒ totals in rial too.
+String _rialTyped(int v) => Fmt.money(v, from: 'rial', to: 'rial');
 
 List<Map<String, dynamic>> _listOf(dynamic v) {
   final List<Map<String, dynamic>> out = <Map<String, dynamic>>[];
@@ -159,12 +160,12 @@ class _VouchersScreenState extends State<VouchersScreen> {
                               itemBuilder: (BuildContext c, int i) {
                                 final Map<String, dynamic> r = _rows[i];
                                 final String no = r['number'] == null ? 'بدون شماره' : faNum(_asInt(r['number']), dec: 0);
-                                final String auto = r['source_type'] == 'manual' ? '' : ' · خودکار';
+                                final String auto = r['source_type'] == 'manual' ? '' : ' · ${voucherSourceFa(r['source_type'], row: r)}'; // v107
                                 return ListTile(
                                   title: Text('سند $no — ${_isoToJ(r['date'].toString())}'),
                                   subtitle: Text('${r['description'] ?? ''}\n${_kStatusFa[r['status']] ?? r['status']}$auto'),
                                   isThreeLine: true,
-                                  trailing: Text('${Fmt.money(_asInt(r['total']))}'),
+                                  trailing: Text(voucherMoneyLabel(r['total'])),
                                   onTap: () => _open(_asInt(r['id'])),
                                 );
                               },
@@ -391,9 +392,9 @@ class _VoucherEditorScreenState extends State<VoucherEditorScreen> {
                           ),
                         ]),
                         Row(children: <Widget>[
-                          Expanded(child: TextField(controller: _lines[i].debit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'بدهکار'), onChanged: (String _) => setState(() {}))),
+                          Expanded(child: TextField(controller: _lines[i].debit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'بدهکار (ریال)'), onChanged: (String _) => setState(() {}))),
                           const SizedBox(width: 8),
-                          Expanded(child: TextField(controller: _lines[i].credit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'بستانکار'), onChanged: (String _) => setState(() {}))),
+                          Expanded(child: TextField(controller: _lines[i].credit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'بستانکار (ریال)'), onChanged: (String _) => setState(() {}))),
                         ]),
                         TextField(controller: _lines[i].desc, decoration: const InputDecoration(labelText: 'شرح ردیف')),
                       ]),
@@ -401,8 +402,8 @@ class _VoucherEditorScreenState extends State<VoucherEditorScreen> {
                   ),
                 TextButton.icon(onPressed: () => setState(() => _lines.add(_LineCtl())), icon: const Icon(Icons.add), label: const Text('افزودن ردیف')),
                 const Divider(),
-                Text('جمع بدهکار: ${Fmt.money(d, label: false)}   جمع بستانکار: ${Fmt.money(c, label: false)}'),
-                Text(balanced ? 'تراز است' : 'تراز نیست (اختلاف ${Fmt.money((d - c).abs(), label: false)})', style: TextStyle(color: balanced ? Colors.green : Colors.red)),
+                Text('جمع بدهکار: ${_rialTyped(d)}   جمع بستانکار: ${_rialTyped(c)}'),
+                Text(balanced ? 'تراز است' : 'تراز نیست (اختلاف ${_rialTyped((d - c).abs())})', style: TextStyle(color: balanced ? Colors.green : Colors.red)),
                 const SizedBox(height: 8),
                 Row(children: <Widget>[
                   Expanded(child: OutlinedButton(onPressed: _saving || !balanced || _status != 'draft' ? null : () => _save('draft'), child: const Text('ذخیره پیش‌نویس'))),
@@ -508,19 +509,20 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen> {
             '${l['account_code']} ${l['account_name']}',
             (l['tafsili_name'] ?? '').toString(),
             (l['description'] ?? '').toString(),
-            _asInt(l['debit']) > 0 ? Fmt.money(_asInt(l['debit']), label: false) : '',
-            _asInt(l['credit']) > 0 ? Fmt.money(_asInt(l['credit']), label: false) : '',
+            _asInt(l['debit']) > 0 ? voucherMoney(l['debit']) : '',
+            _asInt(l['credit']) > 0 ? voucherMoney(l['credit']) : '',
           ],
       ];
       final String no = v['number'] == null ? 'بدون شماره' : faNum(_asInt(v['number']), dec: 0);
+      // v107: amounts from rial to the display unit, unit in the headers, Persian source label
       final File f = await PdfService.buildTableReport(
         title: 'سند حسابداری شمارهٔ $no',
-        subtitle: 'تاریخ: ${_isoToJ(v['date'].toString())} — ${_kStatusFa[v['status']] ?? v['status']}',
+        subtitle: 'تاریخ: ${_isoToJ(v['date'].toString())} — ${_kStatusFa[v['status']] ?? v['status']} — مبدأ: ${voucherSourceFa(v['source_type'], row: v)}',
         kv: <List<String>>[
           <String>['شرح', (v['description'] ?? '').toString()],
-          <String>['جمع (ریال)', Fmt.money(_asInt(v['total']), label: false)],
+          <String>[withUnit('جمع'), voucherMoney(v['total'])],
         ],
-        headers: <String>['ردیف', 'حساب', 'تفصیلی', 'شرح', 'بدهکار', 'بستانکار'],
+        headers: <String>['ردیف', 'حساب', 'تفصیلی', 'شرح', withUnit('بدهکار'), withUnit('بستانکار')],
         rows: rows,
         filePrefix: 'voucher',
       );
@@ -549,9 +551,9 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen> {
             : d == null || v == null
                 ? const Center(child: CircularProgressIndicator())
                 : ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-                    Text('تاریخ: ${_isoToJ(v['date'].toString())}   وضعیت: ${_kStatusFa[st] ?? st}${manual ? '' : '   (خودکار)'}'),
+                    Text('تاریخ: ${_isoToJ(v['date'].toString())}   وضعیت: ${_kStatusFa[st] ?? st}${manual ? '' : '   (خودکار: ${voucherSourceFa(v['source_type'], row: v)})'}'),
                     Text('شرح: ${v['description'] ?? ''}'),
-                    Text('جمع: ${Fmt.money(_asInt(v['total']))}'),
+                    Text('جمع: ${voucherMoneyLabel(v['total'])}'),
                     if (_offline) const Text('آفلاین: نسخهٔ همگام‌شده (فقط مشاهده)', style: TextStyle(color: Colors.orange)),
                     const Divider(),
                     for (final Map<String, dynamic> l in _listOf(d['lines']))
@@ -559,7 +561,7 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen> {
                         dense: true,
                         title: Text('${l['account_code']} — ${l['account_name']}'),
                         subtitle: Text(<String>[if (l['tafsili_name'] != null) l['tafsili_name'].toString(), (l['description'] ?? '').toString()].where((String s) => s.isNotEmpty).join(' · ')),
-                        trailing: Text(_asInt(l['debit']) > 0 ? 'بد ${Fmt.money(_asInt(l['debit']), label: false)}' : 'بس ${Fmt.money(_asInt(l['credit']), label: false)}'),
+                        trailing: Text(_asInt(l['debit']) > 0 ? 'بد ${voucherMoney(l['debit'])}' : 'بس ${voucherMoney(l['credit'])}'),
                       ),
                     const SizedBox(height: 8),
                     Wrap(spacing: 8, children: _offline ? <Widget>[] : <Widget>[
