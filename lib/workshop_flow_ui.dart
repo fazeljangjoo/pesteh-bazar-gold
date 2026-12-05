@@ -783,7 +783,8 @@ class _WorkshopOpenFormScreenState extends State<WorkshopOpenFormScreen> {
       ),
       child: Wrap(spacing: 18, runSpacing: 4, children: <Widget>[
         kv(i.whoLabel, i.who),
-        if (i.pistachio.isNotEmpty) kv('دسته و نوع پسته', i.pistachio),
+        kv('دسته', i.category.isEmpty ? '—' : i.category), // v119: دسته و نوع جدا
+        kv('نوع', i.type.isEmpty ? '—' : i.type),
         kv('وزن خالص در انبار', '${_kg(i.remaining)} کیلو'),
         kv('عدل بزرگ', faNum(i.largeLeft, dec: 0)),
         kv('عدل کوچک', faNum(i.smallLeft, dec: 0)),

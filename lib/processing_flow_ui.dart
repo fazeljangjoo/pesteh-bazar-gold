@@ -744,7 +744,7 @@ class _ProcOrderFormScreenState extends State<ProcOrderFormScreen> {
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(border: Border.all(color: Theme.of(context).dividerColor), borderRadius: BorderRadius.circular(8)),
         child: Text(
-          '${i.whoLabel}: ${i.who}  •  ${i.pistachio}  •  موجود ${_kg(i.remaining)} کیلو  •  عدل ${faNum(i.largeLeft, dec: 0)} بزرگ / ${faNum(i.smallLeft, dec: 0)} کوچک'
+          '${i.whoLabel}: ${i.who}  •  دسته: ${i.category.isEmpty ? '—' : i.category}  •  نوع: ${i.type.isEmpty ? '—' : i.type}  •  موجود ${_kg(i.remaining)} کیلو  •  عدل ${faNum(i.largeLeft, dec: 0)} بزرگ / ${faNum(i.smallLeft, dec: 0)} کوچک'
           '${i.gram == null ? '' : '  •  گرم ${faNum(i.gram!, dec: 2)}'}${i.ounce == null ? '' : '  •  انس ${faNum(i.ounce!, dec: 2)}'}',
           style: const TextStyle(fontSize: 12.5),
         ),

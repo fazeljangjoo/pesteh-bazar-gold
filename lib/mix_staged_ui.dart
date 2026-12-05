@@ -508,6 +508,39 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
     return '$who · ${l['code'] ?? ''} · ${faNum(_avail(ReturnsHelp.d(l['id']).toInt()))} کیلو';
   }
 
+  /// v119: مشخصات لات انتخاب‌شده زیر آن (فروشنده، دسته، نوع، کد، موجودی، عدل، گرم، انس).
+  Widget _lotBox(Map<String, dynamic> l) {
+    final ThemeData th = Theme.of(context);
+    String s(Object? v) => '${v ?? ''}'.trim();
+    Widget kv(String k, String v) => Text.rich(TextSpan(children: <InlineSpan>[
+          TextSpan(text: '$k: ', style: TextStyle(color: th.colorScheme.onSurfaceVariant)),
+          TextSpan(text: v, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ]), style: const TextStyle(fontSize: 12.5));
+    final int id = ReturnsHelp.d(l['id']).toInt();
+    final double? gram = l['gram'] == null ? null : ReturnsHelp.d(l['gram']);
+    final double? ounce = l['ounce'] == null ? null : ReturnsHelp.d(l['ounce']);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: th.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: th.dividerColor),
+      ),
+      child: Wrap(spacing: 18, runSpacing: 4, children: <Widget>[
+        if (s(l['seller']).isNotEmpty) kv('فروشنده', s(l['seller'])),
+        kv('دسته', s(l['category_name']).isEmpty ? '—' : s(l['category_name'])),
+        kv('نوع', s(l['type_name']).isEmpty ? '—' : s(l['type_name'])),
+        if (s(l['code']).isNotEmpty) kv('کد', s(l['code'])),
+        kv('موجود', '${faNum(_avail(id))} کیلو'),
+        kv('عدل', '${faNum(ReturnsHelp.d(l['large_left']), dec: 0)} بزرگ / ${faNum(ReturnsHelp.d(l['small_left']), dec: 0)} کوچک'),
+        if (gram != null && gram > 0) kv('گرم', faNum(gram, dec: 2)),
+        if (ounce != null && ounce > 0) kv('انس', faNum(ounce, dec: 2)),
+      ]),
+    );
+  }
+
   Widget _inCard(int i) {
     final _InRow r = _ins[i];
     // فقط لات‌های رسیده به سرور (شناسهٔ مثبت)
@@ -540,6 +573,7 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
             ),
             IconButton(tooltip: 'حذف', icon: const Icon(Icons.remove_circle_outline), onPressed: () => setState(() => _ins.removeAt(i).dispose())),
           ]),
+          if (r.lot != null && _lots[r.lot] != null) _lotBox(_lots[r.lot]!), // v119
           const SizedBox(height: 8),
           _row(<Widget>[_num(r.kg, 'وزن (کیلو)'), _num(r.small, 'عدل کوچک'), _num(r.large, 'عدل بزرگ')]),
         ]),
