@@ -232,6 +232,9 @@ class _PayrollEmployeesState extends State<PayrollEmployeesScreen> {
   List<Map<String, dynamic>> _items = <Map<String, dynamic>>[];
   bool _loading = true;
   bool _offline = false;
+  // v111: مراکز هزینه (فقط نسخهٔ طلایی همگام می‌شوند؛ خالی ⇒ انتخاب مرکز نمایش داده نمی‌شود)
+  List<Map<String, dynamic>> _ccList = <Map<String, dynamic>>[];
+  Map<String, String> _ccName = <String, String>{};
 
   @override
   void initState() {
@@ -248,10 +251,31 @@ class _PayrollEmployeesState extends State<PayrollEmployeesScreen> {
     } catch (e) {
       if (mounted) snack(context, friendlyError(e));
     }
+    try {
+      final List<Map<String, dynamic>> cc = await EntityStore.I.list('cost_centers');
+      _ccList = cc;
+      _ccName = <String, String>{for (final Map<String, dynamic> m in cc) '${m['uid']}': '${m['name'] ?? ''}'};
+    } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
 
+  String? _ccOf(Map<String, dynamic> e) {
+    final String u = '${e['cost_center_uid'] ?? ''}';
+    if (u.isEmpty || u == 'null') return null;
+    return _ccName[u] ?? 'مرکز حذف‌شده';
+  }
+
   Future<void> _edit(Map<String, dynamic>? e) async {
+    final String curCc = '${e?['cost_center_uid'] ?? ''}';
+    String ccUid = curCc == 'null' ? '' : curCc;
+    final List<DropdownMenuItem<String>> ccItems = <DropdownMenuItem<String>>[
+      const DropdownMenuItem<String>(value: '', child: Text('بدون مرکز هزینه')),
+      for (final Map<String, dynamic> m in _ccList)
+        if ((m['active'] != false && m['active'] != 0) || '${m['uid']}' == ccUid)
+          DropdownMenuItem<String>(value: '${m['uid']}', child: Text('${m['code'] ?? ''} ${m['name'] ?? ''}'.trim())),
+      if (ccUid.isNotEmpty && !_ccName.containsKey(ccUid))
+        DropdownMenuItem<String>(value: ccUid, child: const Text('مرکز حذف‌شده')),
+    ];
     final TextEditingController name = TextEditingController(text: '${e?['name'] ?? ''}');
     final TextEditingController pos = TextEditingController(text: '${e?['position'] ?? ''}');
     final TextEditingController base =
@@ -273,6 +297,19 @@ class _PayrollEmployeesState extends State<PayrollEmployeesScreen> {
               textField(ccy, 'ارز حقوق (مثلاً IRR)'),
               textField(bank, 'شماره حساب / شبا'),
               textField(ins, 'شمارهٔ بیمه'),
+              if (_ccList.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 4),
+                DropdownButtonFormField<String>(
+                  value: ccUid,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                      labelText: 'مرکز هزینه',
+                      helperText: 'هزینهٔ حقوق این نفر در سود و زیان به این مرکز می‌رسد',
+                      border: OutlineInputBorder()),
+                  items: ccItems,
+                  onChanged: (String? v) => set(() => ccUid = v ?? ''),
+                ),
+              ],
               SwitchListTile(title: const Text('فعال'), value: active, onChanged: (bool v) => set(() => active = v)),
             ]),
           ),
@@ -300,6 +337,7 @@ class _PayrollEmployeesState extends State<PayrollEmployeesScreen> {
         'bank_account': bank.text.trim(),
         'insurance_no': ins.text.trim(),
         'active': active ? 1 : 0,
+        if (_ccList.isNotEmpty) 'cost_center_uid': ccUid, // v111
       });
       if (e == null) _uidAfter(fpEmp, uidEmp, null);
       _load();
@@ -373,7 +411,8 @@ class _PayrollEmployeesState extends State<PayrollEmployeesScreen> {
                   leading: Icon(_d(e['active']) != 0 ? Icons.person : Icons.person_off_outlined),
                   title: Text('${e['name']}'),
                   subtitle: Text(
-                      '${e['position'] ?? ''} · پایه: ${_m(_d(e['base_salary']))} ${e['ccy']}'),
+                      '${e['position'] ?? ''} · پایه: ${_m(_d(e['base_salary']))} ${e['ccy']}'
+                      '${_ccOf(e) == null ? '' : ' · مرکز: ${_ccOf(e)}'}'),
                   trailing: manage
                       ? PopupMenuButton<String>(
                           onSelected: (String v) => v == 'adv' ? _advance(e) : _edit(e),
