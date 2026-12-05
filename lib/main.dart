@@ -57,6 +57,7 @@ import 'daily_recon_ui.dart'; // S31.T31.4b
 import 'lc_ui.dart'; // S31.T31.12b
 import 'kpi_ui.dart'; // S31.T31.13b
 import 'treasury_balances_ui.dart'; // S28.T28.1
+import 'fixed_assets_ui.dart' show FixedAssetsScreen, faCanView; // v108
 import 'pnl_analysis_ui.dart' show PnlAnalysisScreen; // v104
 import 'pnl_center_ui.dart' show PnlCenterScreen, pnlCanView; // v104
 import 'official_invoice.dart'; // S17.T17.3
@@ -726,6 +727,19 @@ class _HomeShellState extends State<HomeShell> {
                     onTap: () {
                       _closeMenu(context);
                       _push(context, MaterialPageRoute<void>(builder: (_) => const TreasuryBalancesScreen()));
+                    },
+                  ),
+                ),
+              if (faCanView()) // v108: اموال غیرنقدی (ملک، خودرو، تجهیزات) + استهلاک
+                FeatureGate(
+                  feature: 'gold.vouchers',
+                  child: ListTile(
+                    leading: const Icon(Icons.business_center_outlined),
+                    title: const Text('اموال غیرنقدی'),
+                    subtitle: const Text('ملک، خودرو، تجهیزات · استهلاک و ارزش دفتری', style: TextStyle(fontSize: 11)),
+                    onTap: () {
+                      _closeMenu(context);
+                      _push(context, MaterialPageRoute<void>(builder: (_) => const FixedAssetsScreen()));
                     },
                   ),
                 ),
