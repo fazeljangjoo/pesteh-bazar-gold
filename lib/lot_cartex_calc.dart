@@ -241,6 +241,120 @@ class LotCartexProcGroup {
       );
 }
 
+/// v109: یک ردیف تب «دید کلی». kind: purchase (خرید) | blend (لات کوت؛ ورودی‌ها در blendItems) | output (ساخته‌شده از فراوری؛ منبع در sources).
+class LotCartexTreeRow {
+  final int lotId, isMix;
+  final String code, party, typeName, entryDate, kind, status, sourceLabel;
+  final double netKg, weightKg, remainingKg, soldKg;
+  final double? ounce, gram;
+  final List<String> buyers;
+  final bool unfinished; // در فراوری/برون‌سپاری یا کوت در جریان ⇒ بها «نهایی نشده»
+  final String? warehouseUid;
+  final List<LotCartexKotItem> blendItems, sources;
+  const LotCartexTreeRow({
+    required this.lotId,
+    required this.code,
+    required this.party,
+    required this.typeName,
+    required this.entryDate,
+    required this.isMix,
+    required this.kind,
+    required this.status,
+    required this.netKg,
+    required this.weightKg,
+    required this.remainingKg,
+    required this.soldKg,
+    this.ounce,
+    this.gram,
+    this.sourceLabel = '',
+    this.buyers = const [],
+    this.unfinished = false,
+    this.warehouseUid,
+    this.blendItems = const [],
+    this.sources = const [],
+  });
+  factory LotCartexTreeRow.fromJson(Map<String, dynamic> j) => LotCartexTreeRow(
+        lotId: _i(j['lot_id']),
+        code: _s(j['code']),
+        party: _s(j['party']),
+        typeName: _s(j['type_name']),
+        entryDate: _s(j['entry_date']),
+        isMix: _i(j['is_mix']),
+        kind: _s(j['kind']),
+        status: _s(j['status']),
+        sourceLabel: _s(j['source_label']),
+        netKg: _d(j['net_kg']),
+        weightKg: _d(j['weight_kg']),
+        remainingKg: _d(j['remaining_kg']),
+        soldKg: _d(j['sold_kg']),
+        ounce: _dN(j['ounce']),
+        gram: _dN(j['gram']),
+        buyers: [for (final b in (j['buyers'] as List? ?? const [])) '$b'],
+        unfinished: j['unfinished'] == true || j['unfinished'] == 1,
+        warehouseUid: _s(j['warehouse_uid']).isEmpty ? null : _s(j['warehouse_uid']),
+        blendItems: [for (final x in (j['blend_items'] as List? ?? const [])) LotCartexKotItem.fromJson(Map<String, dynamic>.from(x as Map))],
+        sources: [for (final x in (j['sources'] as List? ?? const [])) LotCartexKotItem.fromJson(Map<String, dynamic>.from(x as Map))],
+      );
+}
+
+/// v109: یک ردیف تب «موجود در انبار»؛ وزن هرگز صفر نیست. wh: store (در انبار / در فراوری داخلی) | out (برون‌سپاری‌شده).
+class LotCartexStockRow {
+  final int lotId, isMix;
+  final String code, party, typeName, entryDate, wh, status;
+  final String? warehouseUid; // null = انبار پیش‌فرض (برای wh=store)
+  final double netKg, weightKg;
+  final double? ounce, gram;
+  final bool unfinished;
+  const LotCartexStockRow({
+    required this.lotId,
+    required this.code,
+    required this.party,
+    required this.typeName,
+    required this.entryDate,
+    required this.isMix,
+    required this.wh,
+    required this.status,
+    required this.netKg,
+    required this.weightKg,
+    this.warehouseUid,
+    this.ounce,
+    this.gram,
+    this.unfinished = false,
+  });
+  bool get outsourced => wh == 'out';
+  factory LotCartexStockRow.fromJson(Map<String, dynamic> j) => LotCartexStockRow(
+        lotId: _i(j['lot_id']),
+        code: _s(j['code']),
+        party: _s(j['party']),
+        typeName: _s(j['type_name']),
+        entryDate: _s(j['entry_date']),
+        isMix: _i(j['is_mix']),
+        wh: _s(j['wh']).isEmpty ? 'store' : _s(j['wh']),
+        status: _s(j['status']),
+        netKg: _d(j['net_kg']),
+        weightKg: _d(j['weight_kg']),
+        warehouseUid: _s(j['warehouse_uid']).isEmpty ? null : _s(j['warehouse_uid']),
+        ounce: _dN(j['ounce']),
+        gram: _dN(j['gram']),
+        unfinished: j['unfinished'] == true || j['unfinished'] == 1,
+      );
+}
+
+class LotCartexStockType {
+  final String typeName;
+  final double totalKg;
+  final List<LotCartexStockRow> rows;
+  const LotCartexStockType(this.typeName, this.totalKg, this.rows);
+  factory LotCartexStockType.fromJson(Map<String, dynamic> j) => LotCartexStockType(_s(j['type_name']), _d(j['total_kg']),
+      [for (final x in (j['rows'] as List? ?? const [])) LotCartexStockRow.fromJson(Map<String, dynamic>.from(x as Map))]);
+}
+
+class LotCartexWarehouse {
+  final String uid, name;
+  final bool isDefault;
+  const LotCartexWarehouse(this.uid, this.name, {this.isDefault = false});
+}
+
 class LotCartexType {
   final String typeName;
   final double totalKg;
@@ -248,6 +362,7 @@ class LotCartexType {
   final List<LotCartexRow> overview; // دید کلی: همهٔ لات‌ها؛ وضعیت در exitLabel
   final List<LotCartexKot> kot;
   final List<LotCartexProcGroup> processed;
+  final List<LotCartexTreeRow> tree; // v109: تب «دید کلی»
   const LotCartexType({
     required this.typeName,
     required this.totalKg,
@@ -256,7 +371,10 @@ class LotCartexType {
     required this.processed,
     this.exited = const [],
     this.overview = const [],
+    this.tree = const [],
   });
+  LotCartexType withTree(List<LotCartexTreeRow> t) => LotCartexType(
+      typeName: typeName, totalKg: totalKg, normal: normal, kot: kot, processed: processed, exited: exited, overview: overview, tree: t);
   factory LotCartexType.fromJson(Map<String, dynamic> j) => LotCartexType(
         typeName: _s(j['type_name']),
         totalKg: _d(j['total_kg']),
@@ -265,6 +383,7 @@ class LotCartexType {
         overview: [for (final x in (j['overview'] as List? ?? const [])) LotCartexRow.fromJson(Map<String, dynamic>.from(x as Map))],
         kot: [for (final x in (j['kot'] as List? ?? const [])) LotCartexKot.fromJson(Map<String, dynamic>.from(x as Map))],
         processed: [for (final x in (j['processed'] as List? ?? const [])) LotCartexProcGroup.fromJson(Map<String, dynamic>.from(x as Map))],
+        tree: [for (final x in (j['tree'] as List? ?? const [])) LotCartexTreeRow.fromJson(Map<String, dynamic>.from(x as Map))],
       );
 }
 
@@ -280,6 +399,11 @@ class LotCartexReport {
   final List<LotCartexYear> years;
   final int month, day;
   final bool offline; // true = محاسبهٔ محلی (زبانهٔ فراوری ناقص)
+  /// v109: تب «موجود در انبار» (فارغ از بازه).
+  final List<LotCartexStockType> stock;
+  final List<LotCartexWarehouse> warehouses;
+  /// v109: سرور قدیمی (بدون tree/stock) ⇒ دو تب از داده‌های قدیمی ساخته شد (بدون انبار/خریدار/وضعیت فراوری).
+  final bool legacy;
   const LotCartexReport({
     required this.from,
     required this.to,
@@ -289,25 +413,74 @@ class LotCartexReport {
     this.month = 7,
     this.day = 1,
     this.offline = false,
+    this.stock = const [],
+    this.warehouses = const [],
+    this.legacy = false,
   });
 
   /// خروجی `stock.lot_cartex` سرور.
   factory LotCartexReport.fromJson(Map<String, dynamic> j) {
     final r = Map<String, dynamic>.from((j['range'] as Map?) ?? const {});
     final st = Map<String, dynamic>.from((j['settings'] as Map?) ?? const {});
+    final legacy = j['stock'] is! List;
+    var types = [for (final x in (j['types'] as List? ?? const [])) LotCartexType.fromJson(Map<String, dynamic>.from(x as Map))];
+    if (legacy) types = lotCartexLegacyTree(types);
     return LotCartexReport(
       from: _s(r['from']),
       to: _s(r['to']),
       label: _s(r['label']),
-      types: [for (final x in (j['types'] as List? ?? const [])) LotCartexType.fromJson(Map<String, dynamic>.from(x as Map))],
+      types: types,
       years: [
         for (final x in (j['years'] as List? ?? const [])) LotCartexYear(_i((x as Map)['year_start']), _s(x['label']))
       ],
       month: st['month'] == null ? 7 : _i(st['month']),
       day: st['day'] == null ? 1 : _i(st['day']),
+      stock: legacy
+          ? lotCartexLegacyStock(types)
+          : [for (final x in (j['stock'] as List)) LotCartexStockType.fromJson(Map<String, dynamic>.from(x as Map))],
+      warehouses: [
+        for (final x in (j['warehouses'] as List? ?? const []))
+          if (x is Map) LotCartexWarehouse(_s(x['uid']), _s(x['name']), isDefault: x['is_default'] == true || x['is_default'] == 1)
+      ],
+      legacy: legacy,
     );
   }
 }
+
+/// v109 — سرور قدیمی: «دید کلی» از overview (لات کوتی که تمام ورودی‌هایش رفته، ورودی‌ها را از فهرست kot همهٔ انواع می‌گیرد).
+List<LotCartexType> lotCartexLegacyTree(List<LotCartexType> types) {
+  final kotIdx = <int, LotCartexKot>{for (final t in types) for (final k in t.kot) k.kotId: k};
+  return [
+    for (final t in types)
+      t.withTree([
+        for (final x in t.overview)
+          LotCartexTreeRow(
+            lotId: x.lotId, code: x.code, party: x.party, typeName: t.typeName, entryDate: x.entryDate, isMix: x.isMix,
+            kind: x.isMix == 1 ? 'blend' : (x.isMix == 2 || x.exitLabel.contains('ساخته‌شده از') ? 'output' : 'purchase'),
+            status: x.exitLabel, netKg: x.netKg, weightKg: x.weightKg, remainingKg: x.remainingKg ?? 0, soldKg: x.soldKg ?? 0,
+            ounce: x.ounce, gram: x.gram, unfinished: x.exitLabel.contains('در کارگاه'),
+            blendItems: x.isMix == 1 ? (kotIdx[x.lotId]?.allItems ?? const []) : const [],
+          )
+      ])
+  ];
+}
+
+/// v109 — سرور قدیمی: «موجود در انبار» = ردیف‌های دارای مانده در بازه (بدون انبار و وضعیت فراوری).
+List<LotCartexStockType> lotCartexLegacyStock(List<LotCartexType> types) => [
+      for (final t in types)
+        if (t.overview.any((x) => (x.remainingKg ?? 0) > 0))
+          LotCartexStockType(
+            t.typeName,
+            _kg(t.overview.fold<int>(0, (a, x) => a + _g(x.remainingKg ?? 0))),
+            [
+              for (final x in t.overview)
+                if ((x.remainingKg ?? 0) > 0)
+                  LotCartexStockRow(
+                      lotId: x.lotId, code: x.code, party: x.party, typeName: t.typeName, entryDate: x.entryDate, isMix: x.isMix,
+                      wh: 'store', status: 'در انبار', netKg: x.netKg, weightKg: x.remainingKg!, ounce: x.ounce, gram: x.gram)
+            ],
+          )
+    ];
 
 /// ---------------- بازه و سال پسته‌ای ----------------
 int lotCartexDaysInJMonth(int m) => m <= 6 ? 31 : (m <= 11 ? 30 : 29);
@@ -580,15 +753,237 @@ LotCartexReport lotCartexBuild(
         typeName: sec.name, totalKg: _kg(sec.totalG), normal: _stableSorted(sec.normal, cmpRow), kot: kotList,
         processed: procList, exited: exited, overview: overview));
   }
-  final presetIdx = {for (var i = 0; i < kLotCartexPresetTypes.length; i++) kLotCartexPresetTypes[i]: i};
-  final sorted = _stableSorted<LotCartexType>(out, (a, b) {
-    final pa = presetIdx[a.typeName], pb = presetIdx[b.typeName];
-    if (pa != null && pb != null) return pa.compareTo(pb);
-    if (pa != null) return -1;
-    if (pb != null) return 1;
-    return persianCompareName(a.typeName, b.typeName);
-  });
-  return LotCartexReport(from: from, to: to, label: label, types: sorted, offline: offline);
+  final sorted = _stableSorted<LotCartexType>(out, (a, b) => _cmpType(a.typeName, b.typeName));
+  // v109: دو تب تازه (آینهٔ pb_lc_v109)
+  final v = _v109(lots, mixSources, procInputs, saleItems, procOutputs, from, to);
+  return LotCartexReport(
+      from: from, to: to, label: label, offline: offline, stock: v.stock,
+      types: [for (final t in sorted) t.withTree(v.tree[t.typeName] ?? const [])]);
+}
+
+final Map<String, int> _presetIdx = {for (var i = 0; i < kLotCartexPresetTypes.length; i++) kLotCartexPresetTypes[i]: i};
+
+/// ترتیب بخش‌ها: ۴ نوع پیش‌فرض اول، بقیه الفبایی.
+int _cmpType(String a, String b) {
+  final pa = _presetIdx[a], pb = _presetIdx[b];
+  if (pa != null && pb != null) return pa.compareTo(pb);
+  if (pa != null) return -1;
+  if (pb != null) return 1;
+  return persianCompareName(a, b);
+}
+
+/// ---------------- v109: دید کلی (درختی) و موجود در انبار — آینهٔ pb_lc_v109 ----------------
+const Map<String, String> _kStepOps = {
+  'crack': 'شکست', 'production': 'سورت', 'abkhandan': 'آبخندان', 'dehull': 'پوست‌گیری', 'desoil': 'خاک‌گیری',
+  'split': 'جداسازی پوست و مغز', 'fines': 'ریزبرداری',
+};
+const Map<String, String> _kStepSvc = {'hulling': 'پوست‌گیری', 'drying': 'خشک‌کردن', 'sorting': 'سورت', 'splitting': 'مغزگیری'};
+const Map<String, String> _kVerbOps = {
+  'crack': 'شکسته شده', 'production': 'سورت شده', 'abkhandan': 'آبخندان شده', 'dehull': 'پوست‌گیری شده',
+  'desoil': 'خاک‌گیری شده', 'split': 'جداسازی شده', 'fines': 'ریزبرداری شده',
+};
+const Map<String, String> _kVerbSvc = {'hulling': 'پوست‌گیری شده', 'drying': 'خشک شده', 'sorting': 'سورت شده', 'splitting': 'مغزگیری شده'};
+
+String lotCartexStep(String op, String service) => _kStepOps[op] ?? _kStepSvc[service] ?? '';
+String lotCartexVerb(String op, String service) => _kVerbOps[op] ?? _kVerbSvc[service] ?? 'فراوری شده';
+
+/// «شکسته شده از پستهٔ علی» / «سورت شده از پسته‌های علی، رضا، حسن و ۲ مورد دیگر» (بیش از ۳ نام خلاصه می‌شود).
+String lotCartexSourceLabel(String verb, List<String> names) {
+  final n = names.toSet().toList();
+  if (n.isEmpty) return verb;
+  if (n.length == 1) return '$verb از پستهٔ ${n.first}';
+  final more = n.length > 3 ? ' و ${toFaDigits('${n.length - 3}')} مورد دیگر' : '';
+  return '$verb از پسته‌های ${n.take(3).join('، ')}$more';
+}
+
+class _Pend {
+  final bool out;
+  final String party, step;
+  final int g;
+  const _Pend(this.out, this.party, this.step, this.g);
+}
+
+({Map<String, List<LotCartexTreeRow>> tree, List<LotCartexStockType> stock}) _v109(
+  List<Map<String, dynamic>> lots,
+  List<Map<String, dynamic>> mixSources,
+  List<Map<String, dynamic>> procInputs,
+  List<Map<String, dynamic>> saleItems,
+  List<Map<String, dynamic>> procOutputs,
+  String from,
+  String to,
+) {
+  final byId = <int, Map<String, dynamic>>{for (final l in lots) _i(l['id']): l};
+  final kots = <int, Map<int, int>>{}, kotOfLot = <int, Map<int, int>>{};
+  for (final m in mixSources) {
+    final mid = _i(m['mix_purchase_id']), sid = _i(m['source_purchase_id']);
+    final g = _g(m['weight']);
+    if (mid <= 0 || sid <= 0 || g <= 0 || !byId.containsKey(mid)) continue;
+    kots.putIfAbsent(mid, () => {})[sid] = (kots[mid]![sid] ?? 0) + g;
+    kotOfLot.putIfAbsent(sid, () => {})[mid] = (kotOfLot[sid]![mid] ?? 0) + g;
+  }
+  final grpIn = <String, Map<int, int>>{};
+  final grpInfo = <String, ({String op, String svc, bool pend})>{};
+  final pendOf = <int, List<_Pend>>{};
+  final doneOf = <int>{};
+  for (final p in procInputs) {
+    final lid = _i(p['lot_id']);
+    final g = _g(p['kg']);
+    if (lid <= 0 || g <= 0) continue;
+    final run = _s(p['kind']) == 'crack_run';
+    final op = run ? 'crack' : _s(p['op_type']);
+    final svc = _s(p['service']);
+    final rk = '${run ? 'r' : 'o'}${_i(p['order_id'])}';
+    final st = _s(p['status']);
+    final pend = !run && (st == 'open' || st == 'in_progress');
+    grpIn.putIfAbsent(rk, () => {})[lid] = (grpIn[rk]![lid] ?? 0) + g;
+    grpInfo.putIfAbsent(rk, () => (op: op, svc: svc, pend: pend));
+    if (pend) {
+      pendOf.putIfAbsent(lid, () => []).add(_Pend(_s(p['direction']) == 'paid', _s(p['party']).trim(), lotCartexStep(op, svc), g));
+    } else {
+      doneOf.add(lid);
+    }
+  }
+  final outOf = <String, Set<int>>{}, srcOf = <int, Set<String>>{};
+  for (final o in procOutputs) {
+    final lid = _i(o['lot_id']), oid = _i(o['order_id']);
+    if (lid <= 0 || oid <= 0) continue;
+    final rk = '${_s(o['kind']) == 'crack_run' ? 'r' : 'o'}$oid';
+    outOf.putIfAbsent(rk, () => {}).add(lid);
+    srcOf.putIfAbsent(lid, () => {}).add(rk);
+  }
+  final closedG = <int, int>{};
+  for (final e in grpIn.entries) {
+    if ((grpInfo[e.key]?.pend ?? false) || (outOf[e.key] ?? const <int>{}).isEmpty) continue;
+    for (final x in e.value.entries) {
+      closedG[x.key] = (closedG[x.key] ?? 0) + x.value;
+    }
+  }
+  final soldG = <int, int>{};
+  final buyers = <int, List<String>>{};
+  for (final s in saleItems) {
+    final lid = _i(s['purchase_id']);
+    final g = _g(s['weight']);
+    if (lid <= 0 || g <= 0) continue;
+    soldG[lid] = (soldG[lid] ?? 0) + g;
+    final b = _s(s['buyer']).trim();
+    final l = buyers.putIfAbsent(lid, () => []);
+    if (b.isNotEmpty && !l.contains(b)) l.add(b);
+  }
+  int cmpLot(int idA, String partyA, String dateA, int idB, String partyB, String dateB) {
+    final c = persianCompareName(partyA, partyB);
+    if (c != 0) return c;
+    final d = dateA.compareTo(dateB);
+    return d != 0 ? d : idA.compareTo(idB);
+  }
+
+  String nameOf(Map<String, dynamic> s) {
+    final party = _s(s['seller']).trim();
+    if (_i(s['is_mix']) == 0 && party.isNotEmpty) return party;
+    final code = _s(s['code']);
+    return 'لات ${code.isNotEmpty ? code : '#${_i(s['id'])}'}';
+  }
+
+  LotCartexKotItem info(int id, int g) {
+    final s = byId[id]!;
+    return LotCartexKotItem(
+        lotId: id, code: _s(s['code']), party: _s(s['seller']).trim(), typeName: _s(s['type_name']).trim(), weightKg: _kg(g),
+        entryDate: _s(s['date']), isMix: _i(s['is_mix']), ounce: _round3N(s['ounce']), gram: _round3N(s['gram']));
+  }
+
+  final tree = <String, List<LotCartexTreeRow>>{};
+  final stock = <String, List<LotCartexStockRow>>{};
+  for (final l in lots) {
+    final id = _i(l['id']);
+    final kind = _i(l['is_mix']);
+    if (kind == 3) continue;
+    final date = _s(l['date']);
+    final type = _s(l['type_name']).trim();
+    final netG = _g(l['net_weight']);
+    var remG = _g(l['remaining']);
+    if (remG < _epsG) remG = 0;
+    final wh = _s(l['warehouse_uid']);
+    final whN = wh.isEmpty ? null : wh;
+    final mixOpen = _s(l['mix_status']) == 'open';
+    final pends = pendOf[id] ?? const <_Pend>[];
+    final code = _s(l['code']), party = _s(l['seller']).trim();
+    final ounce = _round3N(l['ounce']), gram = _round3N(l['gram']);
+    LotCartexStockRow srow(int g, String w, String? u, String st, bool unf) => LotCartexStockRow(
+        lotId: id, code: code, party: party, typeName: type, entryDate: date, isMix: kind, wh: w, status: st, netKg: _kg(netG),
+        weightKg: _kg(g), warehouseUid: u, ounce: ounce, gram: gram, unfinished: unf);
+
+    // «موجود در انبار» (فارغ از بازه)
+    if (remG > 0) stock.putIfAbsent(type, () => []).add(srow(remG, 'store', whN, mixOpen ? 'در حال کوت‌ریزی' : 'در انبار', mixOpen));
+    final inG = <String, int>{}, outG = <String, int>{};
+    for (final pp in pends) {
+      if (pp.out) {
+        outG[pp.party] = (outG[pp.party] ?? 0) + pp.g;
+      } else {
+        inG[pp.step] = (inG[pp.step] ?? 0) + pp.g;
+      }
+    }
+    for (final e in inG.entries) {
+      stock.putIfAbsent(type, () => []).add(srow(e.value, 'store', whN, 'در فراوری${e.key.isNotEmpty ? ': ${e.key}' : ''}', true));
+    }
+    for (final e in outG.entries) {
+      stock.putIfAbsent(type, () => []).add(srow(e.value, 'out', null, 'برون‌سپاری شده${e.key.isNotEmpty ? ' — نزد ${e.key}' : ''}', true));
+    }
+
+    // «دید کلی» (فقط بازه)
+    if (date.compareTo(from) < 0 || date.compareTo(to) > 0) continue;
+    final kotG = (kotOfLot[id] ?? const <int, int>{}).values.fold<int>(0, (a, b) => a + b);
+    final sold = soldG[id] ?? 0;
+    final usedG = kotG + (closedG[id] ?? 0);
+    if (remG == 0 && pends.isEmpty && usedG > 0 && usedG >= sold) continue; // تمامش در کوت/فراوری رفته
+    final st = <String>[
+      for (final pp in pends)
+        pp.out
+            ? 'برون‌سپاری شده${pp.party.isNotEmpty ? ' — نزد ${pp.party}' : ''}'
+            : 'در فراوری${pp.step.isNotEmpty ? ': ${pp.step}' : ''}',
+      if (mixOpen) 'در حال کوت‌ریزی',
+      if (kotG > 0) 'بخشی وارد کوت شده',
+      if (doneOf.contains(id)) 'فراوری شده',
+      if (remG > 0) ...['موجود در انبار', if (sold > 0) 'بخشی فروش رفته'] else if (sold > 0) 'فروش رفته' else if (pends.isEmpty) 'مانده ندارد',
+    ];
+    final blendItems = kind == 1
+        ? _stableSorted<LotCartexKotItem>(
+            [for (final e in (kots[id] ?? const <int, int>{}).entries) if (byId.containsKey(e.key)) info(e.key, e.value)],
+            (a, b) => cmpLot(a.lotId, a.party, a.entryDate, b.lotId, b.party, b.entryDate))
+        : const <LotCartexKotItem>[];
+    final labels = <String>[];
+    final srcs = <LotCartexKotItem>[];
+    for (final rk in (srcOf[id] ?? const <String>{})) {
+      final names = <String>[];
+      for (final e in (grpIn[rk] ?? const <int, int>{}).entries) {
+        if (!byId.containsKey(e.key)) continue;
+        srcs.add(info(e.key, e.value));
+        names.add(nameOf(byId[e.key]!));
+      }
+      final gi = grpInfo[rk] ?? (op: rk.startsWith('r') ? 'crack' : '', svc: '', pend: false);
+      labels.add(lotCartexSourceLabel(lotCartexVerb(gi.op, gi.svc), names));
+    }
+    tree.putIfAbsent(type, () => []).add(LotCartexTreeRow(
+          lotId: id, code: code, party: party, typeName: type, entryDate: date, isMix: kind,
+          kind: kind == 1 ? 'blend' : ((kind == 2 || srcOf.containsKey(id)) ? 'output' : 'purchase'),
+          status: st.toSet().join(' · '), netKg: _kg(netG), weightKg: _kg(netG), remainingKg: _kg(remG), soldKg: _kg(sold),
+          ounce: ounce, gram: gram, buyers: buyers[id] ?? const [], unfinished: mixOpen || pends.isNotEmpty, warehouseUid: whN,
+          blendItems: blendItems, sources: srcs, sourceLabel: labels.toSet().join(' · '),
+        ));
+  }
+  final sortedTree = <String, List<LotCartexTreeRow>>{
+    for (final e in tree.entries)
+      e.key: _stableSorted(e.value, (a, b) => cmpLot(a.lotId, a.party, a.entryDate, b.lotId, b.party, b.entryDate)),
+  };
+  final stockTypes = <LotCartexStockType>[
+    for (final e in stock.entries)
+      () {
+        final rows = _stableSorted<LotCartexStockRow>(e.value, (a, b) {
+          final c = cmpLot(a.lotId, a.party, a.entryDate, b.lotId, b.party, b.entryDate);
+          return c != 0 ? c : b.wh.compareTo(a.wh); // store قبل از out
+        });
+        return LotCartexStockType(e.key, _kg(rows.fold<int>(0, (a, r) => a + _g(r.weightKg))), rows);
+      }(),
+  ];
+  return (tree: sortedTree, stock: _stableSorted(stockTypes, (a, b) => _cmpType(a.typeName, b.typeName)));
 }
 
 /// null می‌ماند اگر مقدار خالی باشد؛ وگرنه گرد‌شده به ۳ رقم (همان round($v,3) سرور).

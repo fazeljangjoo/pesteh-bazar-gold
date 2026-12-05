@@ -1,17 +1,20 @@
-// مرحلهٔ ۱۱ — «کارتکس لات» (زیرتب «کارتکس» در تب انبار و تنها صفحهٔ نقش «کارتکس»). غیر از «کارتکس مالک» (reports_ui.dart). بدون هیچ قیمت/مبلغ.
-// تب‌ها: دید کلی (همهٔ پسته‌ها) · موجود در انبار · کوت‌ریزی‌شده · فراوری‌شده · پسته‌های خارج‌شده (تاریخ/نوع خروج فقط در تب آخر).
-// داده: StockApi 'stock.lot_cartex' (مجوز stock.view)؛ سرور در دسترس نبود ⇒ محاسبهٔ محلی (lotCartexBuild) از SQLite، بدون فراوری.
+// مرحلهٔ ۱۱ — «کارتکس لات» (زیرتب «کارتکس» در تب انبار و تنها صفحهٔ نقش «کارتکس»). غیر از «کارتکس مالک» (reports_ui.dart).
+// v109: فقط دو تب:
+//   • «دید کلی»: همهٔ پسته‌های بازه (حتی فروش‌رفته‌ها). لات کوت زیر نوع خودش با لات‌های ورودی (بسته، با لمس باز می‌شود)؛
+//     لات ساخته‌شده از فراوری با برچسب منبع («شکسته شده از پستهٔ …»)؛ خریداران لات فروش‌رفته.
+//   • «موجود در انبار»: همهٔ موجودی فعلی (فارغ از سال) با انبار و وضعیت (در انبار / در فراوری / برون‌سپاری‌شده)؛ وزن هیچ ردیفی صفر نیست.
+// بهای تمام‌شدهٔ هر کیلو فقط با «نمایش بها» و فقط وقتی سرور unit_costs می‌دهد (مجوز price.view)؛ لات در فراوری ⇒ آخرین بها + «نهایی نشده».
+// داده: StockApi 'stock.lot_cartex'؛ سرور در دسترس نبود ⇒ محاسبهٔ محلی (lotCartexBuild) از SQLite، بدون فراوری.
 import 'package:flutter/material.dart';
 
-import 'code_kind.dart' show groupColor;
 import 'db.dart';
+import 'fmt.dart' show Fmt; // v82
 import 'form_layout.dart' show FormGrid;
 import 'lot_cartex_calc.dart';
-import 'processing_ui.dart' show ProcessingScreen;
+import 'perms.dart' show StaffPerms;
 import 'returns_ui.dart' show ReturnsHelp;
-import 'fmt.dart' show Fmt; // v82
 import 'utils.dart';
-import 'warehouse_ui.dart' show StockApi, StockApiException;
+import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup, WhOption;
 
 const List<String> _kJMonths = [
   'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
@@ -31,6 +34,9 @@ String _kgTxt(double v) => '${faNum(v, dec: 3)} کیلو';
 /// انس/گرم اختیاری‌اند؛ ندارد ⇒ «—».
 String _og(double? v) => v == null ? '—' : faNum(v, dec: 3);
 
+/// نام نمایشی لات: نام طرف، یا «لات کد» برای لات کوت/ساخته‌شده بی‌نام.
+String _who(String party, String code, int lotId) => party.isNotEmpty ? party : 'لات ${code.isNotEmpty ? code : '#$lotId'}';
+
 class LotCartexView extends StatefulWidget {
   const LotCartexView({super.key});
   @override
@@ -46,14 +52,18 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
   String? _err;
   int? _yearStart; // null = سال پسته‌ای جاری (پیش‌فرض سرور)
   String _q = '';
-  // v82: ستون اختیاری «بهای هر کیلو» (فقط وقتی سرور unit_costs می‌دهد = مجوز price.view)
+  // v82: بهای هر کیلو (فقط وقتی سرور unit_costs می‌دهد = مجوز price.view)
   static bool _showCost = false;
   Map<int, double> _costs = <int, double>{};
+  List<WhOption> _localWhs = <WhOption>[]; // v109: نام انبارها وقتی سرور نمی‌فرستد
 
   @override
   void initState() {
     super.initState();
-    _tc = TabController(length: 5, vsync: this);
+    _tc = TabController(length: 2, vsync: this);
+    StockLookup.warehouses(includeInactive: true).then((List<WhOption> w) {
+      if (mounted) setState(() => _localWhs = w);
+    }).catchError((Object _) {});
     _load();
   }
 
@@ -85,6 +95,7 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
       if (e.network) {
         try {
           r = await _offline();
+          _costs = <int, double>{};
         } catch (e2) {
           err = 'خواندن اطلاعات محلی ممکن نشد: $e2';
         }
@@ -111,14 +122,16 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
     }
 
     final lots = <Map<String, dynamic>>[
-      for (final x in await d.rawQuery('SELECT id, code, type_name, seller, net_weight, remaining, date, is_mix, ounce, gram FROM purchases WHERE is_mix IN (0,1,2)'))
+      for (final x in await d.rawQuery(
+          'SELECT id, code, type_name, seller, net_weight, remaining, date, is_mix, ounce, gram, warehouse_uid, mix_status FROM purchases WHERE is_mix IN (0,1,2)'))
         {...Map<String, dynamic>.from(x), 'date': day(x['date'])}
     ];
     final ms = <Map<String, dynamic>>[
       for (final x in await d.rawQuery('SELECT mix_purchase_id, source_purchase_id, weight FROM mix_sources')) Map<String, dynamic>.from(x)
     ];
     final si = <Map<String, dynamic>>[
-      for (final x in await d.rawQuery('SELECT si.purchase_id AS purchase_id, si.weight AS weight, s.date AS date FROM sale_items si JOIN sales s ON s.id = si.sale_id'))
+      for (final x in await d.rawQuery(
+          'SELECT si.purchase_id AS purchase_id, si.weight AS weight, s.date AS date, s.buyer AS buyer FROM sale_items si JOIN sales s ON s.id = si.sale_id'))
         {...Map<String, dynamic>.from(x), 'date': day(x['date'])}
     ];
     final today = ReturnsHelp.iso(DateTime.now());
@@ -127,11 +140,45 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
     final rg = lotCartexRange(yr, _lastMonth, _lastDay);
     final base = lotCartexBuild(lots, ms, const <Map<String, dynamic>>[], si, from: rg.from, to: rg.to, label: rg.label, offline: true);
     return LotCartexReport(
-        from: base.from, to: base.to, label: base.label, types: base.types, years: years, month: _lastMonth, day: _lastDay, offline: true);
+        from: base.from, to: base.to, label: base.label, types: base.types, years: years, month: _lastMonth, day: _lastDay,
+        offline: true, stock: base.stock);
   }
 
-  // ---------------- فیلتر جست‌وجو (نام طرف) ----------------
-  bool _hit(String party) => _q.isEmpty || persianSortKey(party).contains(persianSortKey(_q));
+  // ---------------- بها (فقط با مجوز و «نمایش بها») ----------------
+  bool get _canCost => _costs.isNotEmpty && StaffPerms.I.canPriceIn('stock');
+  bool get _costOn => _showCost && _canCost;
+
+  String _costTxt(int lotId, bool unfinished) {
+    final c = _costs[lotId];
+    if (c == null) return '—';
+    return '${Fmt.money(c)}${unfinished ? ' (نهایی نشده)' : ''}';
+  }
+
+  // ---------------- انبار ----------------
+  String _whName(LotCartexStockRow x) {
+    if (x.outsourced) return 'انبار برون‌سپاری';
+    final r = _r;
+    final uid = x.warehouseUid ?? '';
+    final fromServer = r?.warehouses ?? const <LotCartexWarehouse>[];
+    for (final w in fromServer) {
+      if (uid.isEmpty ? w.isDefault : w.uid == uid) return w.name;
+    }
+    for (final w in _localWhs) {
+      if (uid.isEmpty ? w.isDefault : w.uid == uid) return w.name;
+    }
+    return uid.isEmpty ? 'انبار اصلی' : 'انبار نامشخص';
+  }
+
+  // ---------------- فیلتر جست‌وجو (نام طرف، کد، خریدار، لات‌های ورودی/منبع) ----------------
+  bool _hitText(String s) => _q.isEmpty || persianSortKey(s).contains(persianSortKey(_q));
+  bool _hitTree(LotCartexTreeRow x) =>
+      _q.isEmpty ||
+      _hitText(x.party) ||
+      _hitText(x.code) ||
+      x.buyers.any(_hitText) ||
+      x.blendItems.any((b) => _hitText(b.party) || _hitText(b.code)) ||
+      x.sources.any((s) => _hitText(s.party) || _hitText(s.code));
+  bool _hitStock(LotCartexStockRow x) => _q.isEmpty || _hitText(x.party) || _hitText(x.code) || _hitText(x.status);
 
   // ---------------- ساخت ----------------
   @override
@@ -140,22 +187,22 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _topBar(context, r),
       if (r != null && r.offline)
-        Container(
-          color: Colors.amber.withAlpha(40),
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 6),
-          child: const Text('اتصال به سرور برقرار نیست؛ داده از اطلاعات محلی محاسبه شد (فراوری و شکست نمایش داده نمی‌شود).',
-              style: TextStyle(fontSize: 12)),
-        ),
+        _banner('اتصال به سرور برقرار نیست؛ داده از اطلاعات محلی محاسبه شد (فراوری، شکست و برون‌سپاری نمایش داده نمی‌شود).'),
+      if (r != null && r.legacy)
+        _banner('سرور هنوز به‌روز نشده؛ انبار، خریدار و وضعیت فراوری نمایش داده نمی‌شود و «موجود در انبار» فقط لات‌های همین سال است.'),
       TabBar(controller: _tc, tabs: const [
         Tab(text: 'دید کلی'),
         Tab(text: 'موجود در انبار'),
-        Tab(text: 'کوت‌ریزی‌شده'),
-        Tab(text: 'فراوری‌شده'),
-        Tab(text: 'پسته‌های خارج‌شده'),
       ]),
       Expanded(child: _body(context, r)),
     ]);
   }
+
+  Widget _banner(String t) => Container(
+        color: Colors.amber.withAlpha(40),
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 6),
+        child: Text(t, style: const TextStyle(fontSize: 12)),
+      );
 
   Widget _topBar(BuildContext context, LotCartexReport? r) {
     int? cur;
@@ -183,11 +230,11 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
           label: const Text('تنظیم بازه'),
         ),
         IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
-        if (_costs.isNotEmpty)
+        if (_canCost)
           FilterChip(
             selected: _showCost,
             label: const Text('نمایش بها'),
-            tooltip: 'ستون بهای تمام‌شدهٔ هر کیلو و ارزش مانده',
+            tooltip: 'بهای تمام‌شدهٔ هر کیلو',
             onSelected: (v) => setState(() => _showCost = v),
           ),
         SizedBox(
@@ -196,7 +243,7 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
             decoration: const InputDecoration(
               isDense: true,
               prefixIcon: Icon(Icons.search, size: 20),
-              hintText: 'جست‌وجو بر اساس نام طرف',
+              hintText: 'جست‌وجو: نام طرف، کد، خریدار',
               border: OutlineInputBorder(),
             ),
             onChanged: (v) => setState(() => _q = v.trim()),
@@ -222,11 +269,8 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
     }
     return Stack(children: [
       TabBarView(controller: _tc, children: [
-        _refreshable(_tabOverview(r)),
-        _refreshable(_tabNormal(r)),
-        _refreshable(_tabKot(context, r)),
-        _refreshable(_tabProcessed(context, r)),
-        _refreshable(_tabExited(r)),
+        _refreshable(_tabOverview(context, r)),
+        _refreshable(_tabStock(r)),
       ]),
       if (_loading) const Align(alignment: Alignment.topCenter, child: LinearProgressIndicator()),
       if (_err != null)
@@ -247,371 +291,124 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
         Center(child: Text(msg, style: const TextStyle(color: Colors.black54))),
       ]);
 
-  // ---------------- زبانهٔ ۰: دید کلی (همهٔ پسته‌ها) ----------------
-  Widget _tabOverview(LotCartexReport r) {
-    final tiles = <Widget>[];
-    for (final t in r.types) {
-      final rows = t.overview.where((x) => _hit(x.party)).toList();
-      if (rows.isEmpty) continue;
-      tiles.add(_typeTile('o', t, rows.length, _overviewTable(rows)));
-    }
-    return tiles.isEmpty ? _empty(_q.isEmpty ? 'در این بازه پسته‌ای ثبت نشده' : 'موردی پیدا نشد') : _list(tiles);
-  }
-
-  // ---------------- زبانهٔ ۱: موجود در انبار ----------------
-  Widget _tabNormal(LotCartexReport r) {
-    final tiles = <Widget>[];
-    for (final t in r.types) {
-      final rows = t.normal.where((x) => _hit(x.party)).toList();
-      if (rows.isEmpty) continue;
-      tiles.add(_typeTile('n', t, rows.length, _stockTable(rows)));
-    }
-    return tiles.isEmpty ? _empty(_q.isEmpty ? 'در این بازه پستهٔ موجودی در انبار نیست' : 'موردی پیدا نشد') : _list(tiles);
-  }
-
-  // ---------------- زبانهٔ ۲: کوت‌ریزی‌شده ----------------
-  Widget _tabKot(BuildContext context, LotCartexReport r) {
-    final tiles = <Widget>[];
-    for (final t in r.types) {
-      final groups = <Widget>[];
-      var n = 0;
-      for (final k in t.kot) {
-        final items = k.items.where((x) => _hit(x.party)).toList();
-        if (items.isEmpty) continue;
-        n += items.length;
-        final c = groupColor(k.colorKey);
-        groups.add(_groupBox(
-          c,
-          header: InkWell(
-            onTap: () => _showKot(context, k),
-            child: _groupHeader(c, 'کوت ${k.title}', [
-              'ساخت ${_jd(k.date)}',
-              'وزن ${_kgTxt(k.weightKg)}',
-              'انس ${_og(k.ounce)}',
-              'گرم ${_og(k.gram)}',
-            ], trailing: const Icon(Icons.info_outline, size: 18)),
-          ),
-          body: _lotsTable(items, c, shareLabel: 'سهم در کوت (کیلو)'),
-        ));
-      }
-      if (groups.isEmpty) continue;
-      tiles.add(_typeTile('k', t, n, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: groups)));
-    }
-    return tiles.isEmpty ? _empty(_q.isEmpty ? 'در این بازه لاتی کوت نشده' : 'موردی پیدا نشد') : _list(tiles);
-  }
-
-  // ---------------- زبانهٔ ۳: فراوری‌شده ----------------
-  Widget _tabProcessed(BuildContext context, LotCartexReport r) {
-    if (r.offline) return _empty('برای نمایش فراوری آنلاین شوید');
-    final tiles = <Widget>[];
-    for (final t in r.types) {
-      final groups = <Widget>[];
-      var n = 0;
-      for (final g in t.processed) {
-        if (!g.items.any((x) => _hit(x.party)) && !g.outputs.any((x) => _hit(x.party))) continue;
-        n += g.items.length;
-        final c = groupColor(g.colorKey);
-        groups.add(_groupBox(
-          c,
-          header: InkWell(
-            onTap: g.kind == 'proc' ? () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ProcessingScreen())) : null,
-            child: _groupHeader(c, g.label, [
-              _jd(g.date),
-              'ورودی ${_kgTxt(g.inKg)}',
-              if (g.outputs.isNotEmpty) 'ساخته‌شده ${_kgTxt(g.outKg)}',
-            ], trailing: g.kind == 'proc' ? const Icon(Icons.open_in_new, size: 18) : null),
-          ),
-          body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _subTitle('پستهٔ مبدأ'),
-            _lotsTable(g.items, c, shareLabel: 'وزن فراوری‌شده (کیلو)'),
-            _subTitle('لات‌های ساخته‌شده از آن'),
-            if (g.outputs.isEmpty)
-              const Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(10, 2, 10, 10),
-                child: Text('هنوز لاتی از این فراوری ساخته نشده', style: TextStyle(fontSize: 12, color: Colors.black54)),
-              )
-            else
-              _outputsTable(g.outputs, c),
-          ]),
-        ));
-      }
-      if (groups.isEmpty) continue;
-      tiles.add(_typeTile('p', t, n, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: groups)));
-    }
-    return tiles.isEmpty ? _empty(_q.isEmpty ? 'در این بازه لاتی به فراوری/شکست نرفته' : 'موردی پیدا نشد') : _list(tiles);
-  }
-
-  // ---------------- زبانهٔ ۴: پسته‌های خارج‌شده ----------------
-  Widget _tabExited(LotCartexReport r) {
-    final tiles = <Widget>[];
-    for (final t in r.types) {
-      final rows = t.exited.where((x) => _hit(x.party)).toList();
-      if (rows.isEmpty) continue;
-      tiles.add(_typeTile('x', t, rows.length, _exitedTable(rows)));
-    }
-    return tiles.isEmpty ? _empty(_q.isEmpty ? 'در این بازه پسته‌ای خارج نشده' : 'موردی پیدا نشد') : _list(tiles);
-  }
-
   Widget _list(List<Widget> tiles) => ListView(padding: const EdgeInsets.all(12), physics: const AlwaysScrollableScrollPhysics(), children: tiles);
 
-  Widget _typeTile(String tab, LotCartexType t, int count, Widget child) {
-    final name = t.typeName.isEmpty ? '(بدون نوع)' : t.typeName;
+  Widget _typeTile(String tab, String typeName, double kg, int count, List<Widget> children) {
+    final name = typeName.isEmpty ? '(بدون نوع)' : typeName;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ExpansionTile(
-        key: PageStorageKey<String>('lotcartex-$tab-${t.typeName}'),
+        key: PageStorageKey<String>('lotcartex109-$tab-$typeName'),
         initiallyExpanded: true,
-        title: Text('$name  ·  ${_kgTxt(t.totalKg)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Text('$name  ·  ${_kgTxt(kg)}', style: const TextStyle(fontWeight: FontWeight.bold)),
         subtitle: Text('${faNum(count, dec: 0)} ردیف', style: const TextStyle(fontSize: 12)),
         childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [child],
+        children: children,
       ),
     );
   }
 
-  // ---------------- گروه رنگی (کوت / فراوری) ----------------
-  Widget _groupBox(Color c, {required Widget header, required Widget body}) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(border: Border.all(color: c.withAlpha(150)), borderRadius: BorderRadius.circular(8)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, body]),
-      );
+  Widget _tag(String t, Color c, {IconData? icon, VoidCallback? onTap}) {
+    final chip = Container(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: c.withAlpha(30), borderRadius: BorderRadius.circular(10), border: Border.all(color: c.withAlpha(120))),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 13, color: c), const SizedBox(width: 4)],
+        Flexible(child: Text(t, style: TextStyle(fontSize: 11.5, color: c))),
+      ]),
+    );
+    return onTap == null ? chip : InkWell(borderRadius: BorderRadius.circular(10), onTap: onTap, child: chip);
+  }
 
-  Widget _groupHeader(Color c, String title, List<String> info, {Widget? trailing}) => Container(
-        color: c.withAlpha(45),
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
-        child: Row(children: [
-          CircleAvatar(radius: 6, backgroundColor: c),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Wrap(spacing: 14, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              for (final i in info) Text(i, style: const TextStyle(fontSize: 12.5)),
-            ]),
-          ),
-          if (trailing != null) trailing,
+  // ---------------- تب ۱: دید کلی ----------------
+  Widget _tabOverview(BuildContext context, LotCartexReport r) {
+    final tiles = <Widget>[];
+    for (final t in r.types) {
+      final rows = t.tree.where(_hitTree).toList();
+      if (rows.isEmpty) continue;
+      tiles.add(_typeTile('o', t.typeName, rows.fold<double>(0, (a, x) => a + x.weightKg), rows.length,
+          [for (final x in rows) _treeTile(context, x)]));
+    }
+    return tiles.isEmpty ? _empty(_q.isEmpty ? 'در این بازه پسته‌ای ثبت نشده' : 'موردی پیدا نشد') : _list(tiles);
+  }
+
+  Widget _treeTile(BuildContext context, LotCartexTreeRow x) {
+    final isBlend = x.kind == 'blend';
+    final title = isBlend ? 'کوت ${x.code.isNotEmpty ? x.code : '#${x.lotId}'}' : _who(x.party, x.code, x.lotId);
+    final info = <String>[
+      'وزن ${_kgTxt(x.weightKg)}',
+      'مانده ${_kgTxt(x.remainingKg)}',
+      if (x.soldKg > 0) 'فروخته ${_kgTxt(x.soldKg)}',
+      'انس ${_og(x.ounce)}',
+      'گرم ${_og(x.gram)}',
+      '${isBlend ? 'ساخت' : 'ورود'} ${_jd(x.entryDate)}',
+    ];
+    final tags = <Widget>[
+      if (x.status.isNotEmpty) _tag(x.status, Colors.blueGrey),
+      if (x.sourceLabel.isNotEmpty)
+        _tag(x.sourceLabel, Colors.deepPurple, icon: Icons.call_split, onTap: x.sources.isEmpty ? null : () => _showSources(context, x)),
+      if (x.buyers.isNotEmpty) _tag('خریدار: ${x.buyers.join('، ')}', Colors.teal, icon: Icons.person_outline),
+      if (_costOn) _tag('بهای تمام‌شدهٔ هر کیلو: ${_costTxt(x.lotId, false)}', Colors.brown),
+      if (_costOn && x.unfinished && _costs[x.lotId] != null) _tag('نهایی نشده', Colors.orange.shade800, icon: Icons.hourglass_bottom),
+    ];
+    final body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 12, runSpacing: 2, children: [for (final i in info) Text(i, style: const TextStyle(fontSize: 12.5))]),
+      if (tags.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Wrap(spacing: 6, runSpacing: 4, children: tags)),
+    ]);
+    if (!isBlend) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        decoration: BoxDecoration(border: Border.all(color: Colors.black12), borderRadius: BorderRadius.circular(8)),
+        child: ListTile(dense: true, title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: body),
+      );
+    }
+    // لات کوت: ورودی‌ها زیر خودش، بسته؛ با لمس باز می‌شود
+    const c = Colors.indigo;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      decoration: BoxDecoration(border: Border.all(color: c.withAlpha(120)), borderRadius: BorderRadius.circular(8), color: c.withAlpha(12)),
+      child: ExpansionTile(
+        key: PageStorageKey<String>('lotcartex109-blend-${x.lotId}'),
+        initiallyExpanded: false,
+        leading: Icon(Icons.merge_type, color: c),
+        title: Text('$title  ·  ${faNum(x.blendItems.length, dec: 0)} لات ورودی', style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: body,
+        childrenPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 8),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (x.blendItems.isEmpty)
+            const Padding(padding: EdgeInsets.all(8), child: Text('لات ورودی ثبت نشده', style: TextStyle(fontSize: 12, color: Colors.black54)))
+          else
+            for (final b in x.blendItems) _itemLine(b, shareLabel: 'سهم در کوت'),
+        ],
+      ),
+    );
+  }
+
+  Widget _itemLine(LotCartexKotItem b, {required String shareLabel}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Wrap(spacing: 12, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text(_who(b.party, b.code, b.lotId), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          if (b.typeName.isNotEmpty) Text(b.typeName, style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+          Text('$shareLabel ${_kgTxt(b.weightKg)}', style: const TextStyle(fontSize: 12.5)),
+          Text('انس ${_og(b.ounce)} · گرم ${_og(b.gram)}', style: const TextStyle(fontSize: 12.5)),
+          Text('ورود ${_jd(b.entryDate)}', style: const TextStyle(fontSize: 12.5)),
         ]),
       );
 
-  Widget _subTitle(String t) => Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 0),
-        child: Text(t, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black54)),
-      );
-
-  // ---------------- جدول‌های فشرده ----------------
-  // v96: کلید جدا برای اسکرول افقی؛ وگرنه با کلید ExpansionTile یکی می‌شد (باز/بسته = bool، اسکرول = double)
-  // و با بستن و باز کردن ردیف خطای نوع می‌داد و صفحه خاکستری می‌شد.
-  Widget _scrollTable(List<DataColumn> columns, List<DataRow> rows, {double minWidth = 560}) => SingleChildScrollView(
-        key: const PageStorageKey<String>('hscroll'),
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: minWidth),
-          child: DataTable(
-            columnSpacing: 20,
-            headingRowHeight: 34,
-            dataRowMinHeight: 30,
-            dataRowMaxHeight: 40,
-            columns: columns,
-            rows: rows,
-          ),
-        ),
-      );
-
-  /// دید کلی: همهٔ لات‌ها با ستون «وضعیت» (موجود / وارد کوت / فراوری‌شده / ساخته‌شده از فراوری / فروش رفته).
-  /// v82: ستون‌های بها (فقط با «نمایش بها»).
-  List<DataColumn> get _costCols => _showCost && _costs.isNotEmpty
-      ? const <DataColumn>[DataColumn(label: Text('بهای هر کیلو'), numeric: true), DataColumn(label: Text('ارزش مانده'), numeric: true)]
-      : const <DataColumn>[];
-  List<DataCell> _costCells(LotCartexRow x) {
-    if (!_showCost || _costs.isEmpty) return const <DataCell>[];
-    final double? c = _costs[x.lotId];
-    return <DataCell>[
-      DataCell(Text(c == null ? '—' : Fmt.money(c, label: false))),
-      DataCell(Text(c == null || (x.remainingKg ?? 0) <= 0 ? '—' : Fmt.money(c * x.remainingKg!, label: false))),
-    ];
-  }
-
-  Widget _overviewTable(List<LotCartexRow> rows) => _scrollTable(
-        [
-          DataColumn(label: Text('نام طرف')),
-          DataColumn(label: Text('وزن خالص (کیلو)'), numeric: true),
-          DataColumn(label: Text('مانده (کیلو)'), numeric: true),
-          DataColumn(label: Text('انس'), numeric: true),
-          DataColumn(label: Text('گرم'), numeric: true),
-          DataColumn(label: Text('تاریخ ورود')),
-          DataColumn(label: Text('وضعیت')),
-          ..._costCols,
-        ],
-        [
-          for (final x in rows)
-            DataRow(cells: [
-              DataCell(Text(x.party.isEmpty ? '—' : x.party)),
-              DataCell(Text(faNum(x.weightKg, dec: 3))),
-              DataCell(Text(x.remainingKg == null ? '—' : faNum(x.remainingKg!, dec: 3))),
-              DataCell(Text(_og(x.ounce))),
-              DataCell(Text(_og(x.gram))),
-              DataCell(Text(_jd(x.entryDate))),
-              DataCell(Text(x.exitLabel.isEmpty ? '—' : x.exitLabel)),
-              ..._costCells(x),
-            ]),
-        ],
-        minWidth: 760,
-      );
-
-  /// موجود در انبار: بدون نوع/تاریخ خروج (پسته هنوز در انبار است).
-  Widget _stockTable(List<LotCartexRow> rows) => _scrollTable(
-        [
-          DataColumn(label: Text('نام طرف')),
-          DataColumn(label: Text('وزن خالص (کیلو)'), numeric: true),
-          DataColumn(label: Text('مانده (کیلو)'), numeric: true),
-          DataColumn(label: Text('انس'), numeric: true),
-          DataColumn(label: Text('گرم'), numeric: true),
-          DataColumn(label: Text('تاریخ ورود')),
-          DataColumn(label: Text('فروخته (کیلو)'), numeric: true),
-          ..._costCols,
-        ],
-        [
-          for (final x in rows)
-            DataRow(cells: [
-              DataCell(Text(x.party.isEmpty ? '—' : x.party)),
-              DataCell(Text(faNum(x.weightKg, dec: 3))),
-              DataCell(Text(x.remainingKg == null ? '—' : faNum(x.remainingKg!, dec: 3))),
-              DataCell(Text(_og(x.ounce))),
-              DataCell(Text(_og(x.gram))),
-              DataCell(Text(_jd(x.entryDate))),
-              DataCell(Text((x.soldKg ?? 0) > 0 ? faNum(x.soldKg!, dec: 3) : '—')),
-              ..._costCells(x),
-            ]),
-        ],
-        minWidth: 640,
-      );
-
-  /// لات‌های داخل گروه رنگی (کوت: سهم در کوت؛ فراوری: وزن فراوری‌شده) با انس/گرم و مانده.
-  Widget _lotsTable(List<LotCartexRow> rows, Color c, {required String shareLabel}) => _scrollTable(
-        [
-          const DataColumn(label: Text('نام طرف')),
-          DataColumn(label: Text(shareLabel), numeric: true),
-          const DataColumn(label: Text('انس'), numeric: true),
-          const DataColumn(label: Text('گرم'), numeric: true),
-          const DataColumn(label: Text('تاریخ ورود')),
-          const DataColumn(label: Text('مانده (کیلو)'), numeric: true),
-        ],
-        [
-          for (final x in rows)
-            DataRow(
-              color: WidgetStatePropertyAll<Color>(c.withAlpha(32)),
-              cells: [
-                DataCell(Text(x.party.isEmpty ? '—' : x.party)),
-                DataCell(Text(faNum(x.weightKg, dec: 3))),
-                DataCell(Text(_og(x.ounce))),
-                DataCell(Text(_og(x.gram))),
-                DataCell(Text(_jd(x.entryDate))),
-                DataCell(Text(x.remainingKg == null ? '—' : faNum(x.remainingKg!, dec: 3))),
-              ],
-            ),
-        ],
-      );
-
-  Widget _outputsTable(List<LotCartexOutput> rows, Color c) => _scrollTable(
-        const [
-          DataColumn(label: Text('کد')),
-          DataColumn(label: Text('نام طرف')),
-          DataColumn(label: Text('نوع')),
-          DataColumn(label: Text('وزن (کیلو)'), numeric: true),
-          DataColumn(label: Text('انس'), numeric: true),
-          DataColumn(label: Text('گرم'), numeric: true),
-          DataColumn(label: Text('تاریخ ساخت')),
-        ],
-        [
-          for (final x in rows)
-            DataRow(
-              color: WidgetStatePropertyAll<Color>(c.withAlpha(32)),
-              cells: [
-                DataCell(Text(x.code.isEmpty ? '#${x.lotId}' : x.code)),
-                DataCell(Text(x.party.isEmpty ? '—' : x.party)),
-                DataCell(Text(x.typeName.isEmpty ? '—' : x.typeName)),
-                DataCell(Text(faNum(x.weightKg, dec: 3))),
-                DataCell(Text(_og(x.ounce))),
-                DataCell(Text(_og(x.gram))),
-                DataCell(Text(_jd(x.entryDate))),
-              ],
-            ),
-        ],
-        minWidth: 640,
-      );
-
-  /// خارج‌شده: تنها جایی که تاریخ و نوع خروج دیده می‌شود.
-  Widget _exitedTable(List<LotCartexRow> rows) => _scrollTable(
-        const [
-          DataColumn(label: Text('نام طرف')),
-          DataColumn(label: Text('وزن خارج‌شده (کیلو)'), numeric: true),
-          DataColumn(label: Text('انس'), numeric: true),
-          DataColumn(label: Text('گرم'), numeric: true),
-          DataColumn(label: Text('تاریخ ورود')),
-          DataColumn(label: Text('تاریخ خروج')),
-          DataColumn(label: Text('نوع خروج')),
-        ],
-        [
-          for (final x in rows)
-            DataRow(cells: [
-              DataCell(Text(x.party.isEmpty ? '—' : x.party)),
-              DataCell(Text(faNum(x.weightKg, dec: 3))),
-              DataCell(Text(_og(x.ounce))),
-              DataCell(Text(_og(x.gram))),
-              DataCell(Text(_jd(x.entryDate))),
-              DataCell(Text(_jd(x.exitDate))),
-              DataCell(Text(x.exitLabel.isEmpty ? '—' : x.exitLabel)),
-            ]),
-        ],
-        minWidth: 680,
-      );
-
-  // ---------------- جزئیات کوت ----------------
-  void _showKot(BuildContext context, LotCartexKot k) {
-    final c = groupColor(k.colorKey);
+  void _showSources(BuildContext context, LotCartexTreeRow x) {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Row(children: [CircleAvatar(radius: 7, backgroundColor: c), const SizedBox(width: 8), Text('کوت ${k.title}')]),
+        title: Text('منبع ${_who(x.party, x.code, x.lotId)}'),
         content: SizedBox(
-          width: 620,
+          width: 560,
           child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('کد/نام کوت: ${k.title}'),
-              Text('تاریخ ساخت: ${_jd(k.date)}'),
-              Text('وزن کوت: ${_kgTxt(k.weightKg)}'),
-              Text('انس: ${_og(k.ounce)}    گرم: ${_og(k.gram)}'),
-              Text('جمع سهم لات‌ها: ${_kgTxt(k.totalKg)}'),
-              const SizedBox(height: 8),
-              const Text('لات‌های درون کوت:', style: TextStyle(fontWeight: FontWeight.bold)),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  columnSpacing: 18,
-                  headingRowHeight: 32,
-                  dataRowMinHeight: 30,
-                  dataRowMaxHeight: 38,
-                  columns: const [
-                    DataColumn(label: Text('نام طرف')),
-                    DataColumn(label: Text('نوع')),
-                    DataColumn(label: Text('وزن سهم (کیلو)'), numeric: true),
-                    DataColumn(label: Text('انس'), numeric: true),
-                    DataColumn(label: Text('گرم'), numeric: true),
-                    DataColumn(label: Text('تاریخ ورود')),
-                  ],
-                  rows: [
-                    for (final x in k.allItems)
-                      DataRow(cells: [
-                        DataCell(Text(x.party.isEmpty ? '—' : x.party)),
-                        DataCell(Text(x.typeName.isEmpty ? '—' : x.typeName)),
-                        DataCell(Text(faNum(x.weightKg, dec: 3))),
-                        DataCell(Text(_og(x.ounce))),
-                        DataCell(Text(_og(x.gram))),
-                        DataCell(Text(_jd(x.entryDate))),
-                      ]),
-                  ],
-                ),
-              ),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(x.sourceLabel, style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+              const Divider(),
+              for (final s in x.sources) _itemLine(s, shareLabel: 'وزن ورودی'),
             ]),
           ),
         ),
@@ -619,6 +416,60 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
       ),
     );
   }
+
+  // ---------------- تب ۲: موجود در انبار ----------------
+  Widget _tabStock(LotCartexReport r) {
+    final tiles = <Widget>[];
+    for (final s in r.stock) {
+      final rows = s.rows.where((x) => x.weightKg > 0 && _hitStock(x)).toList(); // وزن صفر هرگز
+      if (rows.isEmpty) continue;
+      tiles.add(_typeTile('s', s.typeName, rows.fold<double>(0, (a, x) => a + x.weightKg), rows.length, [_stockTable(rows)]));
+    }
+    return tiles.isEmpty ? _empty(_q.isEmpty ? 'پسته‌ای در انبارها موجود نیست' : 'موردی پیدا نشد') : _list(tiles);
+  }
+
+  // v96: کلید جدا برای اسکرول افقی؛ وگرنه با کلید ExpansionTile یکی می‌شد.
+  Widget _stockTable(List<LotCartexStockRow> rows) => SingleChildScrollView(
+        key: const PageStorageKey<String>('hscroll'),
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 640),
+          child: DataTable(
+            columnSpacing: 20,
+            headingRowHeight: 34,
+            dataRowMinHeight: 30,
+            dataRowMaxHeight: 44,
+            columns: [
+              const DataColumn(label: Text('نام طرف / لات')),
+              const DataColumn(label: Text('وزن خالص (کیلو)'), numeric: true),
+              const DataColumn(label: Text('انبار')),
+              const DataColumn(label: Text('وضعیت')),
+              const DataColumn(label: Text('انس'), numeric: true),
+              const DataColumn(label: Text('گرم'), numeric: true),
+              const DataColumn(label: Text('تاریخ ورود')),
+              if (_costOn) const DataColumn(label: Text('بهای تمام‌شدهٔ هر کیلو'), numeric: true),
+            ],
+            rows: [
+              for (final x in rows)
+                DataRow(
+                  color: x.outsourced
+                      ? WidgetStatePropertyAll<Color>(Colors.orange.withAlpha(24))
+                      : (x.unfinished ? WidgetStatePropertyAll<Color>(Colors.blue.withAlpha(18)) : null),
+                  cells: [
+                    DataCell(Text(x.isMix == 1 ? 'کوت ${x.code.isNotEmpty ? x.code : '#${x.lotId}'}' : _who(x.party, x.code, x.lotId))),
+                    DataCell(Text(faNum(x.weightKg, dec: 3))),
+                    DataCell(Text(_whName(x))),
+                    DataCell(Text(x.status.isEmpty ? '—' : x.status)),
+                    DataCell(Text(_og(x.ounce))),
+                    DataCell(Text(_og(x.gram))),
+                    DataCell(Text(_jd(x.entryDate))),
+                    if (_costOn) DataCell(Text(_costTxt(x.lotId, x.unfinished))),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      );
 
   // ---------------- تنظیم بازه ----------------
   Future<void> _settingsDialog(BuildContext context) async {
@@ -634,7 +485,8 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
           content: SizedBox(
             width: 420,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('روز و ماه شروع سال پسته‌ای (پیش‌فرض: ۱ مهر تا ۳۱ شهریور).', style: TextStyle(fontSize: 12, color: Colors.black54)),
+              const Text('روز و ماه شروع سال پسته‌ای (پیش‌فرض: ۱ مهر تا ۳۱ شهریور). «موجود در انبار» همیشه کل موجودی فعلی است.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54)),
               const SizedBox(height: 10),
               FormGrid(minColWidth: 170, children: [
                 DropdownButtonFormField<int>(

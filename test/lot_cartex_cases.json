@@ -1122,6 +1122,57 @@
         ]
       },
       "proc_outputs": []
+    },
+    {
+      "name": "v109_two_tabs",
+      "opts": {
+        "from": "2026-09-23",
+        "to": "2027-09-22",
+        "label": "سال پسته‌ای ۱۴۰۵–۱۴۰۶"
+      },
+      "lots": [
+        {"id": 1, "code": "D1", "type_name": "دهنبست", "seller": "رضا", "net_weight": 100, "remaining": 0, "date": "2026-10-01", "is_mix": 0, "ounce": null, "gram": null, "warehouse_uid": "W1"},
+        {"id": 2, "code": "H1", "type_name": "احمدآقایی", "seller": "حسن", "net_weight": 50, "remaining": 0, "date": "2026-10-01", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 3, "code": "Q1", "type_name": "کله‌قوچی", "seller": "مهدی", "net_weight": 50, "remaining": 0, "date": "2026-10-01", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 4, "code": "K1", "type_name": "اکبری", "seller": "", "net_weight": 200, "remaining": 200, "date": "2026-10-10", "is_mix": 1, "ounce": 24, "gram": 1.1, "warehouse_uid": "W2"},
+        {"id": 5, "code": "A5", "type_name": "اکبری", "seller": "علی حسینی", "net_weight": 100, "remaining": 0, "date": "2026-10-02", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 6, "code": "C1", "type_name": "اکبری", "seller": "علی حسینی", "net_weight": 95, "remaining": 95, "date": "2026-10-12", "is_mix": 2, "ounce": null, "gram": null},
+        {"id": 7, "code": "F7", "type_name": "فندقی", "seller": "علوی", "net_weight": 10, "remaining": 0, "date": "2026-10-03", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 8, "code": "F8", "type_name": "فندقی", "seller": "رضایی", "net_weight": 10, "remaining": 0, "date": "2026-10-03", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 9, "code": "F9", "type_name": "فندقی", "seller": "حسینی", "net_weight": 10, "remaining": 0, "date": "2026-10-03", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 10, "code": "F10", "type_name": "فندقی", "seller": "کریمی", "net_weight": 10, "remaining": 0, "date": "2026-10-03", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 11, "code": "S1", "type_name": "فندقی", "seller": "", "net_weight": 38, "remaining": 38, "date": "2026-10-20", "is_mix": 2, "ounce": null, "gram": null},
+        {"id": 12, "code": "A12", "type_name": "اکبری", "seller": "تقی", "net_weight": 80, "remaining": 0, "date": "2026-10-05", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 13, "code": "A13", "type_name": "اکبری", "seller": "نادر", "net_weight": 60, "remaining": 0, "date": "2026-10-06", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 14, "code": "A14", "type_name": "اکبری", "seller": "جواد", "net_weight": 70, "remaining": 30, "date": "2026-10-07", "is_mix": 0, "ounce": null, "gram": null, "warehouse_uid": "W1"},
+        {"id": 15, "code": "A15", "type_name": "اکبری", "seller": "قدیمی", "net_weight": 40, "remaining": 40, "date": "2025-10-07", "is_mix": 0, "ounce": null, "gram": null},
+        {"id": 16, "code": "M2", "type_name": "اکبری", "seller": "", "net_weight": 25, "remaining": 25, "date": "2026-11-10", "is_mix": 1, "ounce": null, "gram": null, "mix_status": "open"}
+      ],
+      "mix_sources": [
+        {"mix_purchase_id": 4, "source_purchase_id": 1, "weight": 100},
+        {"mix_purchase_id": 4, "source_purchase_id": 2, "weight": 50},
+        {"mix_purchase_id": 4, "source_purchase_id": 3, "weight": 50}
+      ],
+      "proc_inputs": [
+        {"lot_id": 5, "kg": 100, "order_id": 10, "order_date": "2026-10-11", "op_type": "crack", "status": "done", "direction": "internal", "party": ""},
+        {"lot_id": 7, "kg": 10, "order_id": 11, "order_date": "2026-10-19", "op_type": "production", "status": "done", "direction": "internal", "party": ""},
+        {"lot_id": 8, "kg": 10, "order_id": 11, "order_date": "2026-10-19", "op_type": "production", "status": "done", "direction": "internal", "party": ""},
+        {"lot_id": 9, "kg": 10, "order_id": 11, "order_date": "2026-10-19", "op_type": "production", "status": "done", "direction": "internal", "party": ""},
+        {"lot_id": 10, "kg": 10, "order_id": 11, "order_date": "2026-10-19", "op_type": "production", "status": "done", "direction": "internal", "party": ""},
+        {"lot_id": 13, "kg": 60, "order_id": 12, "order_date": "2026-11-05", "op_type": null, "status": "in_progress", "direction": "paid", "party": "کارگاه ب", "service": "hulling"},
+        {"lot_id": 14, "kg": 40, "order_id": 13, "order_date": "2026-11-06", "op_type": "crack", "status": "open", "direction": "internal", "party": ""}
+      ],
+      "sale_items": [
+        {"purchase_id": 12, "weight": 50, "date": "2026-11-01", "buyer": "شرکت الف"},
+        {"purchase_id": 12, "weight": 30, "date": "2026-11-02", "buyer": "بهرام"},
+        {"purchase_id": 12, "weight": 0.5, "date": "2026-11-03", "buyer": "شرکت الف"}
+      ],
+      "proc_outputs": [
+        {"order_id": 10, "lot_id": 6, "source_lot_id": 5},
+        {"order_id": 11, "lot_id": 11}
+      ],
+      "expect": {"types":[{"type_name":"اکبری","total_kg":630.0,"overview":[["تقی",80.0,0.0,"فروش رفته"],["جواد",70.0,30.0,"در کارگاه · موجود در انبار"],["علی حسینی",100.0,0.0,"وارد فراوری\/شکست شده · مانده ندارد"],["علی حسینی",95.0,95.0,"ساخته‌شده از فراوری\/شکست · موجود در انبار"],["نادر",60.0,0.0,"وارد فراوری\/شکست شده · مانده ندارد"],["",200.0,200.0,"لات کوت · موجود در انبار"],["",25.0,25.0,"لات کوت · موجود در انبار"]],"normal":[["جواد",70.0,30.0,"in_stock",null,null,null]],"exited":[["تقی",80.5,"sold","2026-11-03"]],"kot":[],"processed":[{"group_id":"o13","kind":"crack","order_id":13,"color_key":1000013,"in_kg":40.0,"out_kg":0.0,"items":[["جواد",40.0]],"outputs":[]},{"group_id":"o12","kind":"proc","order_id":12,"color_key":1000012,"in_kg":60.0,"out_kg":0.0,"items":[["نادر",60.0]],"outputs":[]},{"group_id":"o10","kind":"crack","order_id":10,"color_key":1000010,"in_kg":100.0,"out_kg":95.0,"items":[["علی حسینی",100.0]],"outputs":[["C1",95.0,null,null]]}]},{"type_name":"احمدآقایی","total_kg":50.0,"overview":[],"normal":[],"exited":[],"kot":[{"kot_id":4,"total_kg":200.0,"color_key":4,"weight_kg":200.0,"ounce":24.0,"gram":1.1,"items":[["حسن",50.0,null,null,0.0]]}],"processed":[]},{"type_name":"فندقی","total_kg":78.0,"overview":[["حسینی",10.0,0.0,"وارد فراوری\/شکست شده · مانده ندارد"],["رضایی",10.0,0.0,"وارد فراوری\/شکست شده · مانده ندارد"],["علوی",10.0,0.0,"وارد فراوری\/شکست شده · مانده ندارد"],["کریمی",10.0,0.0,"وارد فراوری\/شکست شده · مانده ندارد"],["",38.0,38.0,"ساخته‌شده از فراوری\/شکست · موجود در انبار"]],"normal":[],"exited":[],"kot":[],"processed":[{"group_id":"o11","kind":"proc","order_id":11,"color_key":1000011,"in_kg":40.0,"out_kg":38.0,"items":[["حسینی",10.0],["رضایی",10.0],["علوی",10.0],["کریمی",10.0]],"outputs":[["S1",38.0,null,null]]}]},{"type_name":"کله‌قوچی","total_kg":50.0,"overview":[],"normal":[],"exited":[],"kot":[{"kot_id":4,"total_kg":200.0,"color_key":4,"weight_kg":200.0,"ounce":24.0,"gram":1.1,"items":[["مهدی",50.0,null,null,0.0]]}],"processed":[]},{"type_name":"دهنبست","total_kg":100.0,"overview":[],"normal":[],"exited":[],"kot":[{"kot_id":4,"total_kg":200.0,"color_key":4,"weight_kg":200.0,"ounce":24.0,"gram":1.1,"items":[["رضا",100.0,null,null,0.0]]}],"processed":[]}]},
+      "expect_v109": {"tree":[{"type_name":"اکبری","rows":[[12,"purchase","فروش رفته",["شرکت الف","بهرام"],"",false,[],[]],[14,"purchase","در فراوری: شکست · موجود در انبار",[],"",true,[],[]],[6,"output","موجود در انبار",[],"شکسته شده از پستهٔ علی حسینی",false,[],[5]],[13,"purchase","برون‌سپاری شده — نزد کارگاه ب",[],"",true,[],[]],[4,"blend","موجود در انبار",[],"",false,[[2,50.0],[1,100.0],[3,50.0]],[]],[16,"blend","در حال کوت‌ریزی · موجود در انبار",[],"",true,[],[]]]},{"type_name":"احمدآقایی","rows":[]},{"type_name":"فندقی","rows":[[11,"output","موجود در انبار",[],"سورت شده از پسته‌های علوی، رضایی، حسینی و ۱ مورد دیگر",false,[],[7,8,9,10]]]},{"type_name":"کله‌قوچی","rows":[]},{"type_name":"دهنبست","rows":[]}],"stock":[{"type_name":"اکبری","total_kg":490.0,"rows":[[14,30.0,"store","W1","در انبار",false],[14,40.0,"store","W1","در فراوری: شکست",true],[6,95.0,"store",null,"در انبار",false],[15,40.0,"store",null,"در انبار",false],[13,60.0,"out",null,"برون‌سپاری شده — نزد کارگاه ب",true],[4,200.0,"store","W2","در انبار",false],[16,25.0,"store",null,"در حال کوت‌ریزی",true]]},{"type_name":"فندقی","total_kg":38.0,"rows":[[11,38.0,"store",null,"در انبار",false]]}]}
     }
   ]
 }

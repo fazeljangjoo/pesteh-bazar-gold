@@ -4,7 +4,7 @@ import 'license_service.dart';
 import 'lot_cartex_ui.dart' show LotCartexView;
 import 'widgets.dart' show confirm;
 
-/// پوستهٔ نقش «کارتکس» (`StaffPerms.isCartexOnly`): فقط «کارتکس لات» (چهار تب: موجود در انبار · کوت‌ریزی‌شده · فراوری‌شده · پسته‌های خارج‌شده)
+/// پوستهٔ نقش «کارتکس» (`StaffPerms.isCartexOnly`): فقط «کارتکس لات» (v109: دو تب «دید کلی» و «موجود در انبار»)
 /// و دکمهٔ خروج. هیچ تب/قیمت/فرم دیگری دیده نمی‌شود؛ سرور هم مجوز را جدا چک می‌کند (cartex.view). فقط‌خواندنی است.
 class CartexShell extends StatelessWidget {
   const CartexShell({super.key});
