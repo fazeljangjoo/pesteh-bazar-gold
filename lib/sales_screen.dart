@@ -9,6 +9,7 @@ import 'live_query.dart';
 import 'license_service.dart';
 import 'perms.dart' show StaffPerms;
 import 'sale_form.dart';
+import 'lot_passport_ui.dart' show openSalePassport; // v115
 import 'utils.dart';
 
 /// یکسان‌سازی «ي/ك» عربی و «ی/ک» فارسی برای جستجو
@@ -173,7 +174,16 @@ class _SalesScreenState extends State<SalesScreen> {
                     subtitle: info.isEmpty
                         ? null
                         : Text(info.join('  •  '), style: Theme.of(context).textTheme.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    trailing: const Icon(Icons.chevron_left, size: 20), // کارها در پایین فرم جزئیات
+                    // v115: «شناسنامهٔ پسته» (از خرید تا همین فروش و خریدار) مستقیم از ردیف لیست
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
+                      IconButton(
+                        tooltip: 'شناسنامهٔ پسته',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.badge_outlined, size: 20),
+                        onPressed: () => openSalePassport(context, sale),
+                      ),
+                      const Icon(Icons.chevron_left, size: 20), // کارها در پایین فرم جزئیات
+                    ]),
                   ),
                 );
               },

@@ -3,6 +3,7 @@
 
 import 'ledger.dart' show PartyAccount;
 import 'utils.dart' show faNum, purchaseExtraPerKg, saleExtraShare;
+import 'workshop_calc.dart' show wsCrackResult; // v117: درصد پرت شکست با فرمول خودمان (افت گرم ارسالی و دریافتی)
 
 double _n(Object? v) => v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
 
@@ -64,10 +65,13 @@ class RepGroup {
 
 /// یک خرید یا یک قلم فروش (مبالغ مثل گروهش: ریالی یا به ارز فروش)
 class RepLine {
-  RepLine({this.date = '', this.code = '', this.party = '', this.type = '', this.kg = 0, this.amount = 0, this.cost = 0, this.extra = 0, this.remainingKg = 0, this.fxGain = 0, this.gram});
+  RepLine({this.date = '', this.code = '', this.party = '', this.type = '', this.kg = 0, this.amount = 0, this.cost = 0, this.extra = 0, this.remainingKg = 0, this.fxGain = 0, this.gram, this.src});
   final String date, code, party, type; // party = فروشنده/خریدار؛ type = نوع پسته
   final double kg, amount, cost, extra, remainingKg, fxGain;
   final double? gram;
+
+  /// v117: ردیف اصلی (خرید یا سند فروش) برای ردیف فشردهٔ گزارش، مثل همان فهرست خرید/فروش
+  final Map<String, dynamic>? src;
   double get price => kg > 0 ? amount / kg : 0;
   double get profit => amount - cost - extra;
   double get marginPct => amount > 0 ? profit / amount * 100 : 0;
@@ -91,7 +95,7 @@ List<RepGroup> repPurchasesByType(List<Map<String, dynamic>> purchases, {DateTim
     r.addParty(byParty ? _typeOf(p) : p['seller'], kg); // نوع: فروشنده‌ها؛ طرف‌حساب: نوع‌های پسته
     r.lines.add(RepLine(
         date: '${p['date'] ?? ''}', code: '${p['code'] ?? ''}', party: _partyKey(p['seller']), type: _typeOf(p), kg: kg, amount: kg * _n(p['price']),
-        extra: _n(p['labor_cost']) + _n(p['transport_cost']), remainingKg: _n(p['remaining']), gram: _n(p['gram']) > 0 ? _n(p['gram']) : null));
+        extra: _n(p['labor_cost']) + _n(p['transport_cost']), remainingKg: _n(p['remaining']), gram: _n(p['gram']) > 0 ? _n(p['gram']) : null, src: p));
     r.count++;
     r.kg += kg;
     r.amount += kg * _n(p['price']);
@@ -200,14 +204,14 @@ List<RepGroup> repSalesByType(List<Map<String, dynamic>> sales, {DateTime? from,
         r.cost += l.cost;
         r.extra += l.extra;
         r.fxGain += l.fxGain;
-        r.lines.add(RepLine(date: '${s['date'] ?? ''}', code: '${m['code'] ?? ''}', party: _partyKey(s['buyer']), type: _typeOf(m), kg: w, amount: l.revenue, cost: l.cost, extra: l.extra, fxGain: l.fxGain));
+        r.lines.add(RepLine(date: '${s['date'] ?? ''}', code: '${m['code'] ?? ''}', party: _partyKey(s['buyer']), type: _typeOf(m), kg: w, amount: l.revenue, cost: l.cost, extra: l.extra, fxGain: l.fxGain, src: s));
       } else {
         final double price = m['item_price'] != null && _n(m['item_price']) > 0 ? _n(m['item_price']) : _n(s['price']);
         final double cost = w * (_n(m['cost_price']) + purchaseExtraPerKg(m)), extra = saleExtraShare(s, m);
         r.amount += w * price;
         r.cost += cost;
         r.extra += extra;
-        r.lines.add(RepLine(date: '${s['date'] ?? ''}', code: '${m['code'] ?? ''}', party: _partyKey(s['buyer']), type: _typeOf(m), kg: w, amount: w * price, cost: cost, extra: extra));
+        r.lines.add(RepLine(date: '${s['date'] ?? ''}', code: '${m['code'] ?? ''}', party: _partyKey(s['buyer']), type: _typeOf(m), kg: w, amount: w * price, cost: cost, extra: extra, src: s));
       }
       (saleIds[k] ??= <Object?>{}).add(s['id']);
     }
@@ -291,6 +295,10 @@ class RepProcCell {
   int count = 0;
   double inKg = 0, outKg = 0, profit = 0, doneInKg = 0, doneOutKg = 0;
   double? get wastePct => doneInKg > 0 ? (doneInKg - doneOutKg).clamp(0, double.infinity) / doneInKg * 100 : null;
+
+  /// v117: درصد پرت هر عملیات «شکست» بسته‌شده (فرمول خودمان، [RepProc.gramWastePct]) ⇒ میانگین ساده
+  final List<double> gramWaste = <double>[];
+  double? get avgGramWastePct => repAvg(gramWaste);
 }
 
 class RepProcType {
@@ -299,7 +307,14 @@ class RepProcType {
   int count = 0, crackCount = 0;
   double inKg = 0, outKg = 0, profit = 0, revenue = 0, inputCost = 0, crackIn = 0, crackOut = 0, remainingKg = 0;
   double? get crackWastePct => crackIn > 0 ? (crackIn - crackOut).clamp(0, double.infinity) / crackIn * 100 : null;
+
+  /// v117: مثل [RepProcCell.gramWaste]
+  final List<double> gramWaste = <double>[];
+  double? get avgGramWastePct => repAvg(gramWaste);
 }
+
+/// v117: میانگین ساده (هر عملیات یک رأی)؛ خالی ⇒ null
+double? repAvg(List<double> v) => v.isEmpty ? null : v.reduce((double a, double b) => a + b) / v.length;
 
 class RepProc {
   RepProc(this.orders, {required this.money});
@@ -311,6 +326,47 @@ class RepProc {
   late final List<RepProcType> byType = _byType();
 
   static String opOf(Map<String, dynamic> o) => kRepOps.contains('${o['op_type']}') ? '${o['op_type']}' : 'other';
+
+  /// v117: عملیات بسته‌شده = وضعیت done (خروجی دریافت شد) یا closed (به مشتری تحویل شد) — مثل processing.php
+  static bool isClosed(Map<String, dynamic> o) => o['status'] == 'done' || o['status'] == 'closed';
+
+  /// v117: «درصد پرت» یک عملیات شکستِ بسته‌شده — دقیقاً همان «درصد پرتی» صفحهٔ فراوری (wsCrackResult.lossPct = آینهٔ pb_ws_crack_result):
+  ///   گرم دریافتی = مغز × ۱۰۰ ÷ وزن ورودی · افت گرم = گرم ارسالی − گرم دریافتی · درصد پرت = افت گرم × ۱۰۰ ÷ گرم ارسالی.
+  /// گرم ارسالی = input_gram (میانگین وزنی گرم لات‌های ورودی که سرور روی سفارش نگه می‌دارد) وگرنه sent_gram_pct (قبض برون‌سپاری)؛
+  /// سرور قدیمی که این‌ها را نمی‌فرستد ⇒ همان میانگین وزنی گرم ورودی‌ها (pb_proc_set_input_gram). سرور v117 خودش crack_waste_pct را می‌فرستد.
+  /// عملیات غیرشکست، باز، بدون مغز یا بدون گرم ⇒ null (از وزن حساب نمی‌شود).
+  static double? gramWastePct(Map<String, dynamic> o) {
+    if (opOf(o) != 'crack' || !isClosed(o)) return null;
+    if (o.containsKey('crack_waste_pct')) return o['crack_waste_pct'] == null ? null : _n(o['crack_waste_pct']);
+    double kernel = 0;
+    for (final dynamic x in (o['outputs'] as List?) ?? const <dynamic>[]) {
+      if (x is Map && x['grade'] == 'kernel') kernel += _n(x['kg']);
+    }
+    final double inKg = _n(o['input_kg']);
+    if (kernel <= 0 || inKg <= 0) return null;
+    // همان ترتیب procOpInfo: input_gram، وگرنه sent_gram_pct
+    double? gram = o['input_gram'] != null ? _n(o['input_gram']) : (o['sent_gram_pct'] != null ? _n(o['sent_gram_pct']) : null);
+    if (gram == null && !o.containsKey('input_gram')) {
+      double gk = 0, k = 0;
+      for (final dynamic i in (o['inputs'] as List?) ?? const <dynamic>[]) {
+        if (i is! Map) continue;
+        final double g = i['quality'] is Map ? _n((i['quality'] as Map)['gram']) : 0;
+        if (g > 0) {
+          gk += _n(i['kg']) * g;
+          k += _n(i['kg']);
+        }
+      }
+      if (k > 0) gram = ((gk / k) * 100).round() / 100; // مثل round(..., 2) سرور
+    }
+    return wsCrackResult(inKg: inKg, gram: gram, kernelKg: kernel).lossPct;
+  }
+
+  /// v117: عملیات شکستِ بسته‌شده‌ای که درصد پرت دارند
+  List<double> get _gramWastes => <double>[for (final Map<String, dynamic> o in orders) if (gramWastePct(o) != null) gramWastePct(o)!];
+
+  /// v117: میانگین ساده درصد پرت همهٔ شکست‌های بسته‌شده و تعدادشان
+  double? get avgGramWastePct => repAvg(_gramWastes);
+  int get gramWasteCount => _gramWastes.length;
 
   /// نوع پستهٔ عملیات: نوع ثبت‌شده روی سفارش، وگرنه نوع اولین ورودی
   static String typeOf(Map<String, dynamic> o) {
@@ -338,6 +394,8 @@ class RepProc {
         c.doneInKg += _n(o['input_kg']);
         c.doneOutKg += _n(o['output_kg']);
       }
+      final double? gw = gramWastePct(o); // v117
+      if (gw != null) c.gramWaste.add(gw);
     }
     return m;
   }
@@ -358,6 +416,8 @@ class RepProc {
         t.crackIn += _n(o['input_kg']);
         t.crackOut += _n(o['output_kg']);
       }
+      final double? gw = gramWastePct(o); // v117
+      if (gw != null) t.gramWaste.add(gw);
     }
     return g.values.toList()..sort((RepProcType a, RepProcType b) => b.inKg.compareTo(a.inKg));
   }

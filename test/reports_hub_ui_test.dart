@@ -94,6 +94,19 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.text('خریدها به تفکیک فروشنده'), findsOneWidget);
     });
+    // v117: ردیف‌های گزارش خرید همان ردیف فشردهٔ فهرست خرید با برچسب‌ها
+    testWidgets('purchase report rows carry list tags ($w)', (WidgetTester t) async {
+      await _pump(
+          t,
+          reportsTabForTest(purchases: <Map<String, dynamic>>[
+            <String, dynamic>{..._purchases[0], 'code': 'A1', 'kout_kg': 300.0, 'mix_group': 4, 'processed': true, 'sold_kg': 0.0},
+          ]),
+          size: s);
+      await t.scrollUntilVisible(find.text('کوت ریزی شده'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('کوت ریزی شده'), findsOneWidget);
+      expect(find.text('فراوری شده'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
     testWidgets('sales tab renders ($w)', (WidgetTester t) async {
       await _pump(t, reportsTabForTest(sales: _sales), size: s);
       expect(find.text('فروش‌ها به تفکیک نوع پسته با سود و زیان'), findsOneWidget);

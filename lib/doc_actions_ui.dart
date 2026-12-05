@@ -12,6 +12,7 @@ import 'db.dart';
 import 'fmt.dart' show Fmt;
 import 'invoice_service.dart';
 import 'license_service.dart';
+import 'lot_passport_ui.dart' show openSalePassport; // v115
 import 'notify_service.dart';
 import 'payment_screen.dart';
 import 'pdf_output.dart';
@@ -223,6 +224,7 @@ class SaleDocActions extends StatelessWidget {
           }));
       }
     }
+    out.add(_btn('passport', Icons.badge_outlined, 'شناسنامهٔ پسته', () => openSalePassport(context, sale))); // v115: از خرید تا همین فروش
     final List<dynamic> items = (sale['items'] as List?) ?? const <dynamic>[];
     final String code = items.isEmpty ? '-' : ((items.first as Map)['code'] as String?) ?? '-';
     final double net = ((sale['net_weight'] as num?) ?? 0).toDouble(), price = ((sale['price'] as num?) ?? 0).toDouble();

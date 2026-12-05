@@ -258,6 +258,36 @@ void main() {
     expect(p.totalRemainingKg, 380); // امانی مال ما نیست
   });
 
+  // v117: درصد پرت = فرمول خودمان (افت گرم ارسالی و دریافتی)، فقط شکستِ بسته‌شده، میانگین ساده
+  test('gram waste of closed cracks, simple average', () {
+    Map<String, dynamic> crack(String status, {Object? gram, Object? sent, double kernel = 250, List<Map<String, dynamic>>? inputs, Object? server}) => <String, dynamic>{
+          'op_type': 'crack', 'direction': 'internal', 'status': status, 'pistachio_type': 'اکبری', 'input_kg': 1000, 'output_kg': 950, 'waste_pct': 5.0,
+          if (gram != null || sent != null) 'input_gram': gram,
+          if (sent != null) 'sent_gram_pct': sent,
+          if (server != null) 'crack_waste_pct': server,
+          'outputs': <Map<String, dynamic>>[<String, dynamic>{'grade': 'kernel', 'kg': kernel}, <String, dynamic>{'grade': 'hull', 'kg': 700}],
+          'inputs': inputs ?? <Map<String, dynamic>>[],
+        };
+    // گرم ۳۰، مغز ۲۵۰ از ۱۰۰۰ ⇒ گرم دریافتی ۲۵ ⇒ (۳۰ − ۲۵) × ۱۰۰ ÷ ۳۰
+    expect(RepProc.gramWastePct(crack('done', gram: 30)), closeTo(500 / 30, 1e-9));
+    expect(RepProc.gramWastePct(crack('closed', sent: 32, kernel: 288)), closeTo(10, 1e-9)); // sent_gram_pct
+    // سرور قدیمی (بدون input_gram) ⇒ میانگین وزنی گرم ورودی‌ها
+    expect(
+        RepProc.gramWastePct(crack('done', inputs: <Map<String, dynamic>>[
+          <String, dynamic>{'kg': 500, 'quality': <String, dynamic>{'gram': 28}},
+          <String, dynamic>{'kg': 500, 'quality': <String, dynamic>{'gram': 32}},
+        ])),
+        closeTo(500 / 30, 1e-9));
+    expect(RepProc.gramWastePct(crack('done', server: 12.5)), 12.5); // سرور v117
+    expect(RepProc.gramWastePct(crack('in_progress', gram: 30)), isNull);
+    expect(RepProc.gramWastePct(<String, dynamic>{'op_type': 'production', 'status': 'done', 'input_kg': 1000, 'output_kg': 900}), isNull); // وزنی حساب نمی‌شود
+    final RepProc p = RepProc(<Map<String, dynamic>>[crack('done', gram: 30), crack('closed', sent: 32, kernel: 288), crack('in_progress', gram: 30)], money: false);
+    expect(p.gramWasteCount, 2);
+    expect(p.avgGramWastePct, closeTo((500 / 30 + 10) / 2, 1e-9)); // میانگین ساده، نه وزنی
+    expect(p.matrix['crack']!['internal']!.avgGramWastePct, closeTo((500 / 30 + 10) / 2, 1e-9));
+    expect(p.byType.single.avgGramWastePct, closeTo((500 / 30 + 10) / 2, 1e-9));
+  });
+
   test('quality text', () {
     String fa(num v, {int dec = 2}) => v.toStringAsFixed(dec);
     expect(repQuality(<String, dynamic>{'gram': 30, 'khandan': 95, 'ounce': '28-30'}, fa), 'گرم 30.0 · خندان 95.0٪ · اونس 28-30');

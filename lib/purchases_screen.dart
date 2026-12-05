@@ -12,6 +12,21 @@ import 'code_kind.dart' show groupColor; // v86: رنگ گروه کوت
 import 'stock_inproc.dart' show InProcLoader, InProcTag; // v102: لات‌های داخل فراوری باز (همان منطق صفحهٔ انبار)
 import 'utils.dart';
 
+/// v117: ردیف‌های فهرست خرید با کیلوی فروش/کوت/فراوری و گروه کوت (همان داده‌ای که فهرست خرید نشان می‌دهد).
+Future<List<Map<String, dynamic>>> loadPurchaseListRows() => _PurchasesScreenState._loadRows();
+
+/// v117: همان ردیف فشردهٔ فهرست خرید — هم‌رنگ برای هر کوت با برچسب «کوت ریزی شده»، و برچسب «فراوری شده» / «فروخته شده».
+/// [p] باید از [loadPurchaseListRows] آمده باشد. [priced] = نمایش فی (کارمند بدون دسترسی قیمت ⇒ false). لمس ⇒ جزئیات خرید (فقط‌خواندنی).
+class PurchaseListRow extends StatelessWidget {
+  const PurchaseListRow({super.key, required this.p, required this.priced});
+  final Map<String, dynamic> p;
+  final bool priced;
+
+  @override
+  Widget build(BuildContext context) =>
+      _PurchasesScreenState._row(context, p, priced, () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PurchaseForm(existing: p, locked: true))));
+}
+
 class PurchasesScreen extends StatefulWidget {
   /// اگر از اسکن آمده باشیم، جزئیات همین کد یک‌بار باز می‌شود
   const PurchasesScreen({super.key, this.openCode});
@@ -51,8 +66,10 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
     });
   }
 
+  Future<List<Map<String, dynamic>>> _load() => loadPurchaseListRows(); // v117: مشترک با گزارش خریدها
+
   /// v86: خریدها + کیلوی فروش/کوت/برگشت + گروه کوت ⇒ «کوت‌ریزی یا فراوری‌شده» = بخشی از وزن به کوت رفته یا (خالص − مانده − فروش − کوت − برگشت) به فراوری.
-  Future<List<Map<String, dynamic>>> _load() async {
+  static Future<List<Map<String, dynamic>>> _loadRows() async {
     final List<Map<String, dynamic>> rows = await AppDb.I.purchases();
     final d = await AppDb.I.db;
     Future<Map<int, double>> sum(String sql) async {
@@ -151,7 +168,10 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
     );
   }
 
-  Widget _card(BuildContext context, Map<String, dynamic> p, bool priced) {
+  Widget _card(BuildContext context, Map<String, dynamic> p, bool priced) => _row(context, p, priced, () => _details(context, p));
+
+  /// v117: ردیف فشرده و رنگی فهرست خرید (مشترک با گزارش خریدها؛ [PurchaseListRow]).
+  static Widget _row(BuildContext context, Map<String, dynamic> p, bool priced, VoidCallback onTap) {
     final hasPhoto = ((p['has_photo'] as num?) ?? 0) == 1;
     final int? g = (p['mix_group'] as num?)?.toInt(); // v86: خریدهایی که با هم کوت شده‌اند هم‌رنگ‌اند
     final double koutKg = ((p['kout_kg'] as num?) ?? 0).toDouble(), procKg = ((p['proc_kg'] as num?) ?? 0).toDouble();
@@ -185,7 +205,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
         visualDensity: VisualDensity.compact,
         contentPadding: const EdgeInsetsDirectional.only(start: 10, end: 6),
         minLeadingWidth: 0,
-        onTap: () => _details(context, p),
+        onTap: onTap,
         leading: CircleAvatar(radius: 16, child: Icon(hasPhoto ? Icons.photo_camera_outlined : Icons.grass, size: 18)),
         title: Text.rich(
           TextSpan(children: <InlineSpan>[

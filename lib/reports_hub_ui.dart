@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'charts.dart';
 import 'db.dart' show AppDb;
-import 'excel_io.dart';
-import 'fx_reval_api.dart' show FxRevalPerms;
 import 'fmt.dart' show Fmt;
 import 'fx_doc_field.dart' show kFxRialPerStoredUnit;
 import 'fx_profit.dart' show FxRateBook;
@@ -13,7 +11,8 @@ import 'ledger.dart' show loadParties;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'perms.dart';
-import 'pnl_center_ui.dart' show PnlCenterScreen, pnlCanView; // v104
+import 'purchases_screen.dart' show PurchaseListRow, loadPurchaseListRows; // v117
+import 'sale_form.dart' show SaleForm; // v117: لمس ردیف فروش
 import 'reports_hub_calc.dart';
 import 'utils.dart' show faNum, faCcy, jalaliDateFromDt;
 import 'warehouse_ui.dart' show StockApi, StockApiException, StockLookup;
@@ -86,7 +85,7 @@ class ReportsHubScreen extends StatelessWidget {
       ('فروش‌ها', Icons.sell_outlined, const _SalesTab()),
       ('کوت‌ریزی / جداسازی', Icons.blender_outlined, const _KoutSepTab()), // v96
       if (_canMoney) ('بدهکار / بستانکار', Icons.account_balance_wallet_outlined, const _BalancesTab()),
-      if (FxRevalPerms.canView) ('سود و زیان ارز', Icons.currency_exchange_outlined, const _FxPnlTab()),
+      // v117: تب «سود و زیان ارز» از این صفحه حذف شد (همان گزارش در «مرکز سود و زیان» و صفحه‌های ارز هست)
     ];
     return DefaultTabController(
       length: tabs.length,
@@ -124,167 +123,6 @@ class ReportsHubScreen extends StatelessWidget {
         ),
         body: TabBarView(children: <Widget>[for (final (String, IconData, Widget) t in tabs) t.$3]),
       ),
-    );
-  }
-}
-
-/// گزارش یکپارچهٔ سود و زیان تحقق‌یافته/تحقق‌نیافته از اسناد حسابداری ثبت‌شده.
-/// از API موجود reports.fx استفاده می‌کند تا محاسبات موازی با سرور ایجاد نشود.
-class _FxPnlTab extends StatefulWidget {
-  const _FxPnlTab();
-
-  @override
-  State<_FxPnlTab> createState() => _FxPnlTabState();
-}
-
-class _FxPnlTabState extends State<_FxPnlTab> {
-  bool _loading = true;
-  String? _error;
-  Map<String, dynamic> _report = <String, dynamic>{};
-  int _loadGeneration = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _period.addListener(_load);
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _period.removeListener(_load);
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    if (!mounted) return;
-    final int generation = ++_loadGeneration;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final Map<String, dynamic> p = <String, dynamic>{'kind': 'diff'};
-    if (_from != null) p['from'] = _isoD(_from!);
-    if (_to != null) p['to'] = _isoD(_to!);
-    try {
-      final Map<String, dynamic> r = await StockApi.call('reports.fx', p);
-      if (!mounted || generation != _loadGeneration) return;
-      setState(() {
-        _report = r;
-        _loading = false;
-      });
-    } on StockApiException catch (e) {
-      if (!mounted || generation != _loadGeneration) return;
-      setState(() {
-        _error = e.network ? 'برای دریافت گزارش سود و زیان ارز اتصال به سرور لازم است.' : e.message;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted || generation != _loadGeneration) return;
-      setState(() {
-        _error = 'دریافت گزارش ناموفق بود: $e';
-        _loading = false;
-      });
-    }
-  }
-
-  List<Map<String, dynamic>> get _rows => <Map<String, dynamic>>[
-        for (final dynamic x in (_report['rows'] as List<dynamic>? ?? <dynamic>[]))
-          if (x is Map) Map<String, dynamic>.from(x),
-      ];
-
-  int _n(Object? v) => v is num ? v.toInt() : (int.tryParse('$v') ?? 0);
-  String _rial(Object? v) => Fmt.money(_n(v), from: 'rial', to: 'rial');
-
-  List<String> _headers() => <String>['ماه', 'ارز', 'سود تحقق‌یافته (ریال)', 'زیان تحقق‌یافته (ریال)', 'خالص تحقق‌یافته (ریال)', 'سود تحقق‌نیافته (ریال)', 'زیان تحقق‌نیافته (ریال)', 'خالص تحقق‌نیافته (ریال)', 'خالص کل (ریال)'];
-
-  List<List<String>> _tableRows() => <List<String>>[
-        for (final Map<String, dynamic> r in _rows)
-          <String>[
-            '${r['jmonth'] ?? r['month'] ?? ''}', '${r['ccy'] ?? 'نامشخص'}', _rial(r['realized_gain']), _rial(r['realized_loss']), _rial(r['realized']),
-            _rial(r['unrealized_gain']), _rial(r['unrealized_loss']), _rial(r['unrealized']), _rial(r['total']),
-          ],
-      ];
-
-  Future<void> _excel() async {
-    try {
-      final List<List<String>> summary = <List<String>>[
-        <String>['شاخص', 'مبلغ (ریال)'],
-        <String>['بازه', _periodLabel],
-        <String>['سود تحقق‌یافته (ریال)', _rial(_report['total_gain'])],
-        <String>['زیان تحقق‌یافته (ریال)', _rial(_report['total_loss'])],
-        <String>['خالص تحقق‌یافته (ریال)', _rial(_report['total_realized'])],
-        <String>['سود تحقق‌نیافته (ریال)', _rial(_report['total_unrealized_gain'])],
-        <String>['زیان تحقق‌نیافته (ریال)', _rial(_report['total_unrealized_loss'])],
-        <String>['خالص تحقق‌نیافته (ریال)', _rial(_report['total_unrealized'])],
-        <String>['خالص کل (ریال)', _rial(_report['total_net'])],
-      ];
-      final File f = await ExcelIo.exportSheets(<({String name, List<List<String>> rows})>[
-        (name: 'خلاصه', rows: summary),
-        (name: 'ماه و ارز', rows: <List<String>>[_headers(), ..._tableRows()]),
-      ], filePrefix: 'fx_profit_loss');
-      if (mounted) await ExcelIo.saveOrShare(context, f);
-    } catch (e) {
-      if (mounted) snack(context, 'ساخت Excel ناموفق بود: $e');
-    }
-  }
-
-  Future<void> _pdf() async {
-    try {
-      final File f = await PdfService.buildTableReport(
-        title: 'گزارش سود و زیان ارز', subtitle: _periodLabel,
-        kv: <List<String>>[
-          <String>['تحقق‌یافته', _rial(_report['total_realized'])],
-          <String>['تحقق‌نیافته', _rial(_report['total_unrealized'])],
-          <String>['خالص کل', _rial(_report['total_net'])],
-        ],
-        headers: _headers().reversed.toList(), rows: <List<String>>[for (final List<String> r in _tableRows()) r.reversed.toList()],
-        filePrefix: 'fx_profit_loss', pageNumbers: true,
-        footnote: 'مبالغ بر پایهٔ اسناد حسابداری ثبت‌شده‌اند. تحقق‌یافته و تحقق‌نیافته جدا هستند؛ جمع خالص به ریال است.',
-      );
-      if (mounted) await PdfOutput.show(context, f);
-    } catch (e) {
-      if (mounted) snack(context, 'ساخت PDF ناموفق بود: $e');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
-        Text(_error!, textAlign: TextAlign.center), const SizedBox(height: 12), FilledButton(onPressed: _load, child: const Text('تلاش دوباره')),
-      ])));
-    }
-    final List<Map<String, dynamic>> rows = _rows;
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-        _head('سود و زیان نوسان ارز', _pdf, subtitle: 'مبنای گزارش: اسناد حسابداری ثبت‌شده در بازهٔ انتخابی'),
-        Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _excel, icon: const Icon(Icons.table_view_outlined), label: const Text('خروجی Excel'))),
-        if (pnlCanView()) // v104: همین گزارش به‌همراه سود و زیان عملیاتی، ترازنامه، مراکز هزینه و کنترل‌ها
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PnlCenterScreen(initialTab: 2))), icon: const Icon(Icons.assessment_outlined), label: const Text('گزارش کامل در «مرکز سود و زیان»'))),
-        Card(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: <Widget>[
-          _Stat(label: 'خالص تحقق‌یافته', value: _rial(_report['total_realized']), color: _n(_report['total_realized']) >= 0 ? _cGreen : _cRed),
-          _Stat(label: 'خالص تحقق‌نیافته', value: _rial(_report['total_unrealized']), color: _n(_report['total_unrealized']) >= 0 ? _cGreen : _cRed),
-          _Stat(label: 'خالص کل (ریال)', value: _rial(_report['total_net']), color: _n(_report['total_net']) >= 0 ? _cGreen : _cRed),
-        ]))),
-        const Padding(padding: EdgeInsets.fromLTRB(4, 8, 4, 12), child: Text('«تحقق‌یافته» از تفاوت نرخ ثبت‌شده هنگام تسویه می‌آید؛ «تحقق‌نیافته» از تسعیر مانده‌های باز. ارزها جدا نمایش داده می‌شوند و فقط مبلغ ریالی خالص جمع می‌شود.', style: TextStyle(fontSize: 12))),
-        if (rows.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(24), child: Text('برای این بازه سند سود/زیان ارزی ثبت‌شده‌ای وجود ندارد.', textAlign: TextAlign.center)))
-        else
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(
-            columns: <DataColumn>[for (final String h in _headers()) DataColumn(label: Text(h))],
-            rows: <DataRow>[
-              for (final Map<String, dynamic> r in rows)
-                DataRow(cells: <DataCell>[
-                  DataCell(Text('${r['jmonth'] ?? r['month'] ?? ''}')), DataCell(Text('${r['ccy'] ?? 'نامشخص'}')),
-                  DataCell(Text(_rial(r['realized_gain']))), DataCell(Text(_rial(r['realized_loss']))), DataCell(Text(_rial(r['realized']))),
-                  DataCell(Text(_rial(r['unrealized_gain']))), DataCell(Text(_rial(r['unrealized_loss']))), DataCell(Text(_rial(r['unrealized']))), DataCell(Text(_rial(r['total']))),
-                ]),
-            ],
-          )),
-      ]),
     );
   }
 }
@@ -429,6 +267,86 @@ Widget _table(List<String> headers, List<List<String>> rows, {Set<int> numeric =
 
 Color? _plColor(double v) => v > 0.5 ? _cGreen : (v < -0.5 ? _cRed : null);
 
+/// v117: سرگروه فشرده (نوع پسته یا طرف‌حساب) بالای ردیف‌های فهرست‌مانند خرید/فروش
+Widget _groupHeader(String title, List<String> info) => Builder(
+      builder: (BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 10, bottom: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: _cGreen.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(8)),
+        child: Text.rich(
+          TextSpan(children: <InlineSpan>[
+            TextSpan(text: title, style: const TextStyle(fontWeight: FontWeight.bold, color: _cGreen)),
+            TextSpan(text: '  •  ${info.join('  •  ')}'),
+          ]),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+    );
+
+/// v117: ردیف فشردهٔ یک قلم فروش، مثل فهرست فروش (خریدار پررنگ • نوع • کد • تاریخ • وزن؛ زیرش فی، مبلغ و سود فقط با دسترسی قیمت).
+/// لمس ⇒ همان فرم فروش به حالت قفل.
+class _SaleLineRow extends StatelessWidget {
+  const _SaleLineRow({required this.l, required this.money, required this.cc});
+  final RepLine l;
+  final bool money;
+  final String Function(double v) cc; // مبلغ به ارز گروه (ریالی یا ارزی)
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, dynamic>? s = l.src;
+    final int? id = (s?['id'] as num?)?.toInt();
+    final List<String> info = <String>[
+      if (money) 'فی ${cc(l.price)}',
+      if (money) 'مبلغ ${cc(l.amount)}',
+      if (money) 'بها ${cc(l.cost + l.extra)}',
+    ];
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      child: ListTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        contentPadding: const EdgeInsetsDirectional.only(start: 10, end: 6),
+        minLeadingWidth: 0,
+        onTap: id == null ? null : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SaleForm(editSaleId: id, locked: true, doc: s))),
+        leading: const CircleAvatar(radius: 16, child: Icon(Icons.sell_outlined, size: 18)),
+        title: Text.rich(
+          TextSpan(children: <InlineSpan>[
+            TextSpan(text: l.party, style: const TextStyle(fontWeight: FontWeight.bold)),
+            TextSpan(text: '  •  ${l.type}${l.code.isEmpty ? '' : '  •  کد ${l.code}'}  •  ${_date(l.date)}  •  ${_kg(l.kg)}'),
+          ]),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: info.isEmpty
+            ? null
+            : Text.rich(
+                TextSpan(children: <InlineSpan>[
+                  TextSpan(text: info.join('  •  ')),
+                  TextSpan(text: '  •  سود ${cc(l.profit)} (${_pct(l.marginPct)})', style: TextStyle(fontWeight: FontWeight.bold, color: _plColor(l.profit))),
+                ]),
+                style: Theme.of(context).textTheme.bodySmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+        trailing: id == null ? null : const Icon(Icons.chevron_left, size: 20),
+      ),
+    );
+  }
+}
+
+/// v117: سرگروه و ردیف‌های فشردهٔ فروش‌های یک ارز
+List<Widget> _saleGroups(List<RepGroup> l, bool m, String Function(double v) cc) => <Widget>[
+      for (final RepGroup x in l) ...<Widget>[
+        _groupHeader(x.label, <String>[
+          '${faNum(x.count, dec: 0)} فروش', _kg(x.kg),
+          if (m) 'مبلغ ${cc(x.amount)}', if (m) 'میانگین فی ${cc(x.avgPrice)}',
+          if (m) 'سود ${cc(x.profit)} (${_pct(x.marginPct)})',
+          if (m && x.isFx) 'نوسان ارز ${_money(x.fxGain)}',
+        ]),
+        for (final RepLine e in x.lines) _SaleLineRow(l: e, money: m, cc: cc),
+      ],
+    ];
+
 // ============================================================ فراوری
 
 class _ProcTab extends StatefulWidget {
@@ -499,23 +417,25 @@ class _ProcTabState extends State<_ProcTab> {
     }
   }
 
+  // v117: درصد پرت فقط برای شکستِ بسته‌شده و با فرمول خودمان (افت گرم ارسالی و دریافتی؛ RepProc.gramWastePct)، میانگین ساده.
+  // سود و زیان و مانده (فروش‌نرفته) از این صفحه برداشته شد.
+  static const String _wasteNote = 'درصد پرت = میانگین سادهٔ «درصد پرتی» شکست‌های بسته‌شده، همان عددی که صفحهٔ فراوری از افت گرم ارسالی و دریافتی حساب می‌کند '
+      '(افت گرم × ۱۰۰ ÷ گرم ارسالی). هر عملیات یک سهم برابر دارد؛ عملیات باز و تولید/آبخندان در آن نیستند.';
+
   void _printAll() {
     final RepProc r = _r!;
-    final bool m = r.money;
     _print(context,
         title: 'گزارش جامع فراوری',
         kv: <List<String>>[
           <String>['تعداد عملیات', faNum(r.orders.length, dec: 0)],
-          if (m) <String>['سود و زیان کل', _money(r.totalProfit)],
-          <String>['خروجی فروش‌نرفته', _kg(r.totalRemainingKg)],
+          <String>['میانگین درصد پرت (شکست‌های بسته‌شده)', '${_pct(r.avgGramWastePct)} — ${faNum(r.gramWasteCount, dec: 0)} عملیات'],
         ],
-        headers: <String>['تاریخ', 'عملیات', 'نوع فراوری', 'طرف', 'پسته', 'ورودی', 'خروجی', 'پرت', 'فروش‌رفته', if (m) 'سود و زیان'],
+        headers: <String>['تاریخ', 'عملیات', 'نوع فراوری', 'طرف', 'پسته', 'وضعیت', 'ورودی', 'خروجی', 'درصد پرت'],
         rows: <List<String>>[
           for (final Map<String, dynamic> o in r.orders)
             <String>[
               _date(o['date']), '${o['op_label'] ?? ''}', kRepDirLabels['${o['direction']}'] ?? '', '${o['party'] ?? ''}', RepProc.typeOf(o),
-              _kg((o['input_kg'] as num?) ?? 0), _kg((o['output_kg'] as num?) ?? 0), _pct(o['waste_pct'] as num?), _kg((o['sold_kg'] as num?) ?? 0),
-              if (m) _money((o['profit'] as num?) ?? 0),
+              RepProc.isClosed(o) ? 'بسته' : 'در جریان', _kg((o['input_kg'] as num?) ?? 0), _kg((o['output_kg'] as num?) ?? 0), _pct(RepProc.gramWastePct(o)),
             ],
         ]);
   }
@@ -524,10 +444,9 @@ class _ProcTabState extends State<_ProcTab> {
     final RepProc r = _r!;
     _print(context,
         title: 'فراوری — به تفکیک نوع پسته',
-        headers: <String>['نوع پسته', 'تعداد', 'ورودی', 'خروجی', 'درصد پرت شکست', 'مانده فروش‌نرفته', if (r.money) 'سود و زیان'],
+        headers: <String>['نوع پسته', 'تعداد', 'ورودی', 'خروجی', 'میانگین درصد پرت شکست'],
         rows: <List<String>>[
-          for (final RepProcType t in r.byType)
-            <String>[t.type, faNum(t.count, dec: 0), _kg(t.inKg), _kg(t.outKg), _pct(t.crackWastePct), _kg(t.remainingKg), if (r.money) _money(t.profit)],
+          for (final RepProcType t in r.byType) <String>[t.type, faNum(t.count, dec: 0), _kg(t.inKg), _kg(t.outKg), _pct(t.avgGramWastePct)],
         ]);
   }
 
@@ -551,16 +470,17 @@ class _ProcTabState extends State<_ProcTab> {
     return RefreshIndicator(
       onRefresh: _load,
       child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
-        _head('گزارش جامع فراوری', _printAll, subtitle: 'هر عملیات: ورودی و خروجی (وزن، کیفیت${m ? '، قیمت' : ''})، درصد پرت${m ? '، و سود و زیان پس از فروش خروجی‌ها' : ''}'),
+        _head('گزارش جامع فراوری', _printAll, subtitle: 'هر عملیات: ورودی و خروجی (وزن، کیفیت${m ? '، قیمت' : ''}) و درصد پرت شکست‌های بسته‌شده'),
         _stats(<_Stat>[
           _Stat(label: 'تعداد عملیات', value: faNum(r.orders.length, dec: 0)),
-          if (m) _Stat(label: 'سود و زیان کل', value: _money(r.totalProfit), color: _plColor(r.totalProfit)),
-          _Stat(label: 'خروجی فروش‌نرفته', value: _kg(r.totalRemainingKg)),
+          _Stat(label: 'میانگین درصد پرت (شکست‌های بسته‌شده)', value: _pct(r.avgGramWastePct), color: _cRed), // v117
+          _Stat(label: 'شکست بسته‌شده با درصد پرت', value: faNum(r.gramWasteCount, dec: 0)),
         ]),
+        const Padding(padding: EdgeInsets.fromLTRB(4, 6, 4, 0), child: Text(_wasteNote, style: TextStyle(fontSize: 11.5, color: Colors.black54))),
         const SizedBox(height: 12),
         // ---- سه ستون: شکست / سورت / آبخندان × داخلی / برون‌سپاری / امانی ----
         LayoutBuilder(builder: (BuildContext c, BoxConstraints bc) {
-          final List<Widget> cols = <Widget>[for (final String op in kRepOps) _opColumn(op, r.matrix[op]!, m)];
+          final List<Widget> cols = <Widget>[for (final String op in kRepOps) _opColumn(op, r.matrix[op]!)];
           return bc.maxWidth > 760
               ? IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[for (final Widget w in cols) Expanded(child: w)]))
               : Column(children: cols);
@@ -569,28 +489,24 @@ class _ProcTabState extends State<_ProcTab> {
         // ---- به تفکیک پسته ----
         ChartCard(
           title: 'به تفکیک نوع پسته',
-          subtitle: m ? 'سود و زیان هر پسته و درصد پرت شکست' : 'وزن ورودی و خروجی و درصد پرت شکست',
+          subtitle: 'وزن ورودی و خروجی و میانگین درصد پرت شکست‌های بسته‌شده', // v117: بدون سود و زیان و مانده
           trailing: IconButton(tooltip: 'چاپ', icon: const Icon(Icons.print_outlined), onPressed: _printTypes),
           child: Column(children: <Widget>[
             if (r.byType.isNotEmpty)
               GroupedBarChart(
                 groups: <BarGroup>[
-                  for (final RepProcType t in r.byType.take(10)) BarGroup(t.type.length > 8 ? '${t.type.substring(0, 8)}…' : t.type, t.type, m ? <double>[t.profit] : <double>[t.inKg, t.outKg]),
+                  for (final RepProcType t in r.byType.take(10)) BarGroup(t.type.length > 8 ? '${t.type.substring(0, 8)}…' : t.type, t.type, <double>[t.inKg, t.outKg]),
                 ],
-                series: m
-                    ? const <BarSeries>[BarSeries('سود و زیان', _cGreen, negativeColor: _cRed)]
-                    : const <BarSeries>[BarSeries('ورودی', _cBlue), BarSeries('خروجی', _cGreen)],
-                format: m ? (double v) => _money(v) : (double v) => _kg(v),
-                compact: m ? faCompactMoney : (double v) => faCompact(v),
+                series: const <BarSeries>[BarSeries('ورودی', _cBlue), BarSeries('خروجی', _cGreen)],
+                format: (double v) => _kg(v),
+                compact: (double v) => faCompact(v),
               ),
             _table(
-              <String>['نوع پسته', 'تعداد', 'ورودی', 'خروجی', 'درصد پرت شکست', 'مانده', if (m) 'سود و زیان'],
+              <String>['نوع پسته', 'تعداد', 'ورودی', 'خروجی', 'میانگین درصد پرت شکست'],
               <List<String>>[
-                for (final RepProcType t in r.byType)
-                  <String>[t.type, faNum(t.count, dec: 0), _kg(t.inKg), _kg(t.outKg), _pct(t.crackWastePct), _kg(t.remainingKg), if (m) _money(t.profit)],
+                for (final RepProcType t in r.byType) <String>[t.type, faNum(t.count, dec: 0), _kg(t.inKg), _kg(t.outKg), _pct(t.avgGramWastePct)],
               ],
-              numeric: const <int>{1, 2, 3, 4, 5, 6},
-              rowColors: m ? <Color?>[for (final RepProcType t in r.byType) _plColor(t.profit)] : null,
+              numeric: const <int>{1, 2, 3, 4},
             ),
           ]),
         ),
@@ -613,7 +529,7 @@ class _ProcTabState extends State<_ProcTab> {
     );
   }
 
-  Widget _opColumn(String op, Map<String, RepProcCell> cells, bool m) {
+  Widget _opColumn(String op, Map<String, RepProcCell> cells) {
     final int total = cells.values.fold<int>(0, (int s, RepProcCell c) => s + c.count);
     return Card(
       margin: const EdgeInsets.all(4),
@@ -632,8 +548,11 @@ class _ProcTabState extends State<_ProcTab> {
                   const Text('—', style: TextStyle(color: Colors.black38))
                 else ...<Widget>[
                   Text('${faNum(cells[d]!.count, dec: 0)} عملیات · ورودی ${_kg(cells[d]!.inKg)} · خروجی ${_kg(cells[d]!.outKg)}', style: const TextStyle(fontSize: 12)),
-                  Text('پرت: ${_pct(cells[d]!.wastePct)}${m ? '   ${d == 'received' ? 'درآمد' : 'سود و زیان'}: ${_money(cells[d]!.profit)}' : ''}',
-                      style: TextStyle(fontSize: 12, color: m ? _plColor(cells[d]!.profit) : null)),
+                  // v117: فقط شکست — میانگین درصد پرت (فرمول خودمان) روی عملیات بسته‌شده؛ بدون سود و زیان
+                  if (op == 'crack')
+                    Text('میانگین درصد پرت: ${_pct(cells[d]!.avgGramWastePct)}'
+                        '${cells[d]!.gramWaste.isEmpty ? '' : ' (${faNum(cells[d]!.gramWaste.length, dec: 0)} بسته‌شده)'}',
+                        style: const TextStyle(fontSize: 12)),
                 ],
               ]),
             ),
@@ -651,7 +570,7 @@ class _OrderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String dir = '${o['direction']}';
-    final double profit = ((o['profit'] as num?) ?? 0).toDouble();
+    final double? waste = RepProc.gramWastePct(o); // v117: فقط شکست بسته‌شده، فرمول خودمان
     final List<Map<String, dynamic>> ins = <Map<String, dynamic>>[for (final dynamic i in (o['inputs'] as List?) ?? const <dynamic>[]) if (i is Map) Map<String, dynamic>.from(i)];
     final List<Map<String, dynamic>> outs = <Map<String, dynamic>>[for (final dynamic i in (o['outputs'] as List?) ?? const <dynamic>[]) if (i is Map) Map<String, dynamic>.from(i)];
     final bool ours = dir != 'received';
@@ -663,9 +582,8 @@ class _OrderTile extends StatelessWidget {
       child: ExpansionTile(
         title: Text('${o['op_label'] ?? ''} — ${RepProc.typeOf(o)}  (${kRepDirLabels[dir] ?? dir})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         subtitle: Text(
-          '${_date(o['date'])} · ${o['party'] ?? ''}${'${o['line'] ?? ''}'.isNotEmpty ? ' · ${o['line']}' : ''}\n'
-          'ورودی ${n(o['input_kg'])} ← خروجی ${n(o['output_kg'])} · پرت ${_pct(o['waste_pct'] as num?)}'
-          '${money ? ' · ${ours ? 'سود و زیان' : 'درآمد'}: ${_money(profit)}' : ''}',
+          '${_date(o['date'])} · ${o['party'] ?? ''}${'${o['line'] ?? ''}'.isNotEmpty ? ' · ${o['line']}' : ''}${RepProc.isClosed(o) ? '' : ' · در جریان'}\n'
+          'ورودی ${n(o['input_kg'])} ← خروجی ${n(o['output_kg'])}${waste == null ? '' : ' · درصد پرت ${_pct(waste)}'}',
           style: const TextStyle(fontSize: 12.5),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -685,28 +603,22 @@ class _OrderTile extends StatelessWidget {
           if (outs.isEmpty)
             const Text('هنوز خروجی ثبت نشده (در جریان)', style: TextStyle(color: Colors.black54))
           else
+            // v117: بدون مانده، فروش و سود و زیان
             _table(
-              <String>['کد', 'نوع', 'درجه', 'وزن', 'کیفیت', if (money && ours) 'فی تمام‌شده', 'فروش‌رفته', 'مانده', if (money && ours) 'میانگین فی فروش', if (money && ours) 'سود و زیان'],
+              <String>['کد', 'نوع', 'درجه', 'وزن', 'کیفیت', if (money && ours) 'فی تمام‌شده'],
               <List<String>>[
                 for (final Map<String, dynamic> x in outs)
-                  <String>[
-                    '${x['code']}', '${x['type']}', '${x['grade'] ?? ''}', n(x['kg']), q(x['quality']), if (money && ours) mo(x['unit_cost']),
-                    n(x['sold_kg']), n(x['remaining_kg']), if (money && ours) mo(x['avg_sale_price']), if (money && ours) mo(x['profit']),
-                  ],
+                  <String>['${x['code']}', '${x['type']}', '${x['grade'] ?? ''}', n(x['kg']), q(x['quality']), if (money && ours) mo(x['unit_cost'])],
               ],
-              numeric: const <int>{3, 5, 6, 7, 8, 9},
+              numeric: const <int>{3, 5},
             ),
           if (money && ours) ...<Widget>[
             const SizedBox(height: 8),
             Wrap(spacing: 16, runSpacing: 4, children: <Widget>[
               Text('بهای ورودی: ${mo(o['input_cost'])}'),
               Text('هزینهٔ فراوری: ${mo(o['process_cost'])}'),
-              Text('فروش خروجی‌ها: ${mo(o['revenue'])}'),
-              Text('بهای فروش‌رفته: ${mo(o['cogs'])}'),
-              Text('سود و زیان: ${_money(profit)}', style: TextStyle(fontWeight: FontWeight.bold, color: _plColor(profit))),
             ]),
           ],
-          if (money && !ours) Text('درآمد (اجرت و هزینهٔ پرت): ${mo(o['income'])}', style: const TextStyle(fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -725,7 +637,8 @@ class _PurchasesTab extends StatefulWidget {
 class _PurchasesTabState extends State<_PurchasesTab> {
   bool _byParty = false; // v96
   String? _party; // v96: فیلتر نام فروشنده
-  late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : AppDb.I.purchases();
+  // v117: همان دادهٔ فهرست خرید (کوت/فراوری/فروش و گروه کوت) تا ردیف‌ها مثل فهرست خرید رنگ و برچسب بگیرند
+  late Future<List<Map<String, dynamic>>> _f = widget.rows != null ? Future<List<Map<String, dynamic>>>.value(widget.rows!) : loadPurchaseListRows();
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
@@ -752,7 +665,7 @@ class _PurchasesTabState extends State<_PurchasesTab> {
                 ],
               ];
               return RefreshIndicator(
-                onRefresh: () async => setState(() => _f = AppDb.I.purchases()),
+                onRefresh: () async => setState(() => _f = loadPurchaseListRows()),
                 child: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
                   _head('خریدها به تفکیک $by', () => _print(context, title: 'گزارش خریدها به تفکیک $by${_party == null ? '' : ' — $_party'}', headers: headers, rows: rows, kv: <List<String>>[
                         <String>['تعداد خرید', faNum(cnt, dec: 0)],
@@ -796,7 +709,15 @@ class _PurchasesTabState extends State<_PurchasesTab> {
                         ),
                       ),
                     const SizedBox(height: 12),
-                    Card(child: Padding(padding: const EdgeInsets.all(8), child: _table(headers, rows, numeric: const <int>{2, 3, 4, 5, 6, 7}, boldGroups: true))),
+                    // v117: به‌جای جدول بزرگ، ردیف‌های فشرده و رنگی همان فهرست خرید زیر سرگروه هر نوع/فروشنده (چاپ همان جدول قبلی است)
+                    for (final RepGroup x in g) ...<Widget>[
+                      _groupHeader(x.label, <String>[
+                        '${faNum(x.count, dec: 0)} خرید', _kg(x.kg),
+                        if (m) 'مبلغ ${_money(x.amount)}', if (m) 'میانگین فی ${_money(x.avgPrice)}',
+                        'مانده ${_kg(x.remainingKg)}', 'سهم ${_pct(kg > 0 ? x.kg / kg * 100 : 0)}',
+                      ]),
+                      for (final RepLine l in x.lines) if (l.src != null) PurchaseListRow(p: l.src!, priced: m),
+                    ],
                   ],
                 ])),
               );
@@ -869,20 +790,17 @@ class _SalesTabState extends State<_SalesTab> {
               final String by = _byParty ? 'خریدار' : 'نوع پسته';
               final List<String> headers = <String>[by, _byParty ? 'نوع‌های پسته' : 'خریدارها', 'تعداد فروش', 'وزن', if (m) 'مبلغ فروش', if (m) 'میانگین فی', if (m) 'بهای تمام‌شده', if (m) 'هزینهٔ جانبی', if (m) 'سود و زیان', if (m) 'حاشیه سود'];
               // v96: ردیف گروه (بدون فاصله، پررنگ) و زیرش هر قلم فروش یک خط جدا
-              final List<Color?> rowColors = <Color?>[];
               final List<List<String>> rows = <List<String>>[];
               for (final RepGroup x in g) {
                 rows.add(<String>[
                   x.label, x.partyNames(), faNum(x.count, dec: 0), _kg(x.kg),
                   if (m) _money(x.amount), if (m) _money(x.avgPrice), if (m) _money(x.cost), if (m) _money(x.extra), if (m) _money(x.profit), if (m) _pct(x.marginPct),
                 ]);
-                rowColors.add(_plColor(x.profit));
                 for (final RepLine l in x.lines) {
                   rows.add(<String>[
                     '    ${_date(l.date)}  ${l.code}', _byParty ? l.type : l.party, '', _kg(l.kg),
                     if (m) _money(l.amount), if (m) _money(l.price), if (m) _money(l.cost), if (m) _money(l.extra), if (m) _money(l.profit), if (m) _pct(l.marginPct),
                   ]);
-                  rowColors.add(_plColor(l.profit));
                 }
               }
               // جدول هر ارز: مبالغ به همان ارز + سود/زیان نوسان ارز (ریالی)
@@ -962,11 +880,7 @@ class _SalesTabState extends State<_SalesTab> {
                       const SizedBox(height: 12),
                       if (fx.isNotEmpty)
                         const Padding(padding: EdgeInsets.fromLTRB(4, 0, 4, 4), child: Text('فروش‌های ریالی', style: TextStyle(fontWeight: FontWeight.bold))),
-                      Card(
-                          child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: _table(headers, rows,
-                                  numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9}, rowColors: m ? rowColors : null, boldGroups: true))),
+                      ..._saleGroups(g, m, _money), // v117: ردیف‌های فشرده مثل فهرست فروش (چاپ همان جدول قبلی است)
                     ],
                     for (final MapEntry<String, List<RepGroup>> e in fx.entries) ...<Widget>[
                       const SizedBox(height: 12),
@@ -983,10 +897,7 @@ class _SalesTabState extends State<_SalesTab> {
                             compact: (double v) => faCompact(v),
                           ),
                         ),
-                      Card(
-                          child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: _table(m ? fxHeaders : headers, fxRows(e.value), numeric: const <int>{2, 3, 4, 5, 6, 7, 8, 9, 10}, boldGroups: true))),
+                      ..._saleGroups(e.value, m, (double v) => cc(e.key, v)), // v117
                     ],
                     if (m)
                       const Padding(

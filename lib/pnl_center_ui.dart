@@ -79,15 +79,16 @@ class PnlLoader {
   }
 }
 
-/// چاپ جدول: ستون‌ها برعکس می‌شوند تا ستون اول سمت راست بیاید (مثل گزارشات v96/v101).
+/// چاپ جدول. v116: ستون‌ها را دیگر برعکس نمی‌کنیم؛ PdfService.rtlTable (v101) خودش ستون اول را سمت راست می‌گذارد
+/// (برعکس کردن دوباره، PDF و اکسل سود و زیان را چپ‌به‌راست می‌کرد).
 Future<void> pnlPrint(BuildContext context, {required String title, required String subtitle, required List<String> headers, required List<List<String>> rows, List<List<String>> kv = const <List<String>>[], String footnote = ''}) async {
   try {
     final File f = await PdfService.buildTableReport(
         title: title,
         subtitle: subtitle,
         kv: kv,
-        headers: headers.reversed.toList(),
-        rows: <List<String>>[for (final List<String> r in rows) r.reversed.toList()],
+        headers: headers, // v116
+        rows: rows, // v116
         filePrefix: 'profit_loss',
         pageNumbers: true,
         footnote: footnote);
