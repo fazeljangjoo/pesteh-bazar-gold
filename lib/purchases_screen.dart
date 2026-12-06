@@ -178,7 +178,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
     final String seller = (p['seller'] ?? '').toString().trim();
     final TextStyle? small = Theme.of(context).textTheme.bodySmall;
     // v102: جزئیات پسته در همان خط اول، بعد از نام فروشنده
-    final String head = '  •  ${p['category_name']} - ${p['type_name']}  •  کد ${p['code'] ?? '-'}'
+    final String head = '  •  ${p['category_name']} - ${p['type_name']}  •  کد ${p['code'] ?? '-'}\u200F' // v121: RLM بعد از کد لاتین ⇒ ترتیب کد/تاریخ/وزن در متن راست‌به‌چپ جابه‌جا نشود
         '  •  ${jalaliDate(p['date'] as String)}  •  ${faNum(p['net_weight'] as num)} کیلو';
     final List<String> info = <String>[
       _statusText(p),

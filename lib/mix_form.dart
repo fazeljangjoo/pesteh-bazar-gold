@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'access_catalog.dart' show FieldGate; // v87: قسمت‌های قفل/پنهان فرم
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'broker_cost_calc.dart' show BrokerCost; // v123: بهای تمام‌شدهٔ هر کیلو ورودی مثل سرور
 import 'db.dart';
+import 'fmt.dart' show Fmt; // v123
 import 'entity_store.dart' show EntityStore; // v94: کوت در جریان همگام
 import 'license_service.dart';
 import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
@@ -292,7 +294,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             large: parseNum(r.large.text) ?? 0,
             ounce: (_byId[r.lot]!['ounce'] as num?)?.toDouble(),
             gram: (_byId[r.lot]!['gram'] as num?)?.toDouble(),
-            price: (_byId[r.lot]!['price'] as num?)?.toDouble(),
+            price: BrokerCost.lotCostPerKg(_byId[r.lot]!), // v123: فی + دلالی + کارگری/حمل (همان PB_BROKER_COST_SQL ذخیره)
             name: _who(_byId[r.lot]!),
           ),
       ]);
@@ -620,8 +622,8 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
         <String>['انس', parseNum(_ounce.text) == null ? '—' : faNum(parseNum(_ounce.text)!, dec: 2)],
         <String>['گرم', parseNum(_gram.text) == null ? '—' : faNum(parseNum(_gram.text)!, dec: 2)],
         <String>['میانگین وزنی ورودی‌ها (انس / گرم)', '${a.ounce == null ? '—' : faNum(a.ounce!, dec: 2)} / ${a.gram == null ? '—' : faNum(a.gram!, dec: 2)}'],
-        if (price) <String>['میانگین وزنی فی ورودی‌ها', a.price == null ? 'قابل محاسبه نیست' : faNum(a.price!, dec: 0)],
-        if (price) <String>['بهای تمام‌شدهٔ هر کیلو', cost == null ? 'قابل محاسبه نیست' : faNum(cost, dec: 0), 'b'],
+        if (price) <String>['میانگین وزنی بهای هر کیلو ورودی‌ها', a.price == null ? 'قابل محاسبه نیست' : Fmt.money(a.price!)],
+        if (price) <String>['بهای تمام‌شدهٔ هر کیلو', cost == null ? 'قابل محاسبه نیست' : Fmt.money(cost), 'b'],
         if (_note.text.trim().isNotEmpty) <String>['توضیحات', _note.text.trim()],
       ],
       inputs: <LotPrintInput>[
@@ -635,7 +637,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             large: parseNum(r.large.text) ?? 0,
             ounce: (_byId[r.lot]!['ounce'] as num?)?.toDouble(),
             gram: (_byId[r.lot]!['gram'] as num?)?.toDouble(),
-            price: (_byId[r.lot]!['price'] as num?)?.toDouble(),
+            price: BrokerCost.lotCostPerKg(_byId[r.lot]!), // v123: فی + دلالی + کارگری/حمل (همان PB_BROKER_COST_SQL ذخیره)
           ),
       ],
       showPrice: price,
@@ -781,7 +783,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
           infoRow('میانگین گرم', a.gram == null ? 'قابل محاسبه نیست' : faNum(a.gram!, dec: 2), valueColor: a.gram == null ? scheme.error : null),
           infoRow('میانگین انس', a.ounce == null ? 'قابل محاسبه نیست' : faNum(a.ounce!, dec: 2), valueColor: a.ounce == null ? scheme.error : null),
           if (StaffPerms.I.canPriceIn('mixing') /* v100: بدون مجوز قیمت ⇒ فی نمایش داده نمی‌شود */)
-            infoRow('میانگین قیمت (فی)', a.price == null ? 'قابل محاسبه نیست' : faNum(a.price!, dec: 0), valueColor: a.price == null ? scheme.error : null),
+            infoRow('میانگین بهای هر کیلو', a.price == null ? 'قابل محاسبه نیست' : Fmt.money(a.price!), valueColor: a.price == null ? scheme.error : null),
           if (a.noGram.isNotEmpty) Text('⚠ بدون گرم: ${a.noGram.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
           if (a.noOunce.isNotEmpty) Text('⚠ بدون انس: ${a.noOunce.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
           if (a.noPrice.isNotEmpty && StaffPerms.I.canPriceIn('mixing')) Text('⚠ بدون قیمت: ${a.noPrice.join('، ')}', style: TextStyle(color: scheme.error, fontSize: 12)),
@@ -858,8 +860,8 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             Expanded(child: manualField(_gram, 'gram', 'گرم')),
           ]),
           if (price) ...[
-            infoRow('میانگین وزنی فی ورودی‌ها', avgP == null ? 'قابل محاسبه نیست' : faNum(avgP, dec: 0), valueColor: avgP == null ? scheme.error : null),
-            infoRow('بهای تمام‌شدهٔ هر کیلو لات جدید', cost == null ? 'قابل محاسبه نیست' : faNum(cost, dec: 0), valueColor: cost == null ? scheme.error : scheme.primary),
+            infoRow('میانگین وزنی بهای هر کیلو ورودی‌ها', avgP == null ? 'قابل محاسبه نیست' : Fmt.money(avgP), valueColor: avgP == null ? scheme.error : null),
+            infoRow('بهای تمام‌شدهٔ هر کیلو لات جدید', cost == null ? 'قابل محاسبه نیست' : Fmt.money(cost), valueColor: cost == null ? scheme.error : scheme.primary),
             if (_adj != MixAdj.none && _adjAmount > 0)
               Text(
                 '${_adj == MixAdj.shortage ? 'کم‌بود' : 'زیادبود'}: ${faNum(_adjAmount)} کیلو × فی ÷ وزن کوت (${faNum(_netCalc)} کیلو) '

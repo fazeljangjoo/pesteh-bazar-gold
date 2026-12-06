@@ -165,7 +165,7 @@ class _SalesScreenState extends State<SalesScreen> {
                       TextSpan(children: <InlineSpan>[
                         TextSpan(text: buyer.isEmpty ? '—' : buyer, style: const TextStyle(fontWeight: FontWeight.bold)),
                         TextSpan(
-                            text: '${comp.isEmpty ? '' : '  •  $comp'}  •  کد ${_codeOf(sale)}  •  ${jalaliDate(sale['date'] as String)}'
+                            text: '${comp.isEmpty ? '' : '  •  $comp'}  •  کد ${_codeOf(sale)}\u200F  •  ${jalaliDate(sale['date'] as String)}'
                                 '  •  ${faNum(net)} کیلو'),
                       ]),
                       maxLines: 2,

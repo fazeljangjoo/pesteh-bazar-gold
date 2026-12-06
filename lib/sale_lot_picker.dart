@@ -51,7 +51,7 @@ class SaleLotPicker extends StatelessWidget {
             border: OutlineInputBorder(),
             suffixIcon: Icon(Icons.search),
           ),
-          child: e == null ? null : Text('${who(e)}  ·  ${e['code'] ?? ''}  ·  ${faNum(_n(e['remaining']))} کیلو', overflow: TextOverflow.ellipsis, maxLines: 1),
+          child: e == null ? null : Text('${who(e)}  ·  ${e['code'] ?? ''}\u200F  ·  ${faNum(_n(e['remaining']))} کیلو', overflow: TextOverflow.ellipsis, maxLines: 1),
         ),
       ),
       if (e != null)

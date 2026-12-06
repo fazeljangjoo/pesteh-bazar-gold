@@ -469,7 +469,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
   }
 
   String _lotTitle(Map<String, dynamic> l) =>
-      '${l['category_name'] ?? ''} - ${l['type_name'] ?? ''}  (کد ${l['code'] ?? '-'})  •  ${faNum((l['remaining'] as num?) ?? 0)} کیلو';
+      '${l['category_name'] ?? ''} - ${l['type_name'] ?? ''}  (کد ${l['code'] ?? '-'}\u200F)  •  ${faNum((l['remaining'] as num?) ?? 0)} کیلو';
 
   @override
   Widget build(BuildContext context) {

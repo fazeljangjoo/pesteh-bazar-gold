@@ -160,7 +160,7 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
                   child: ListTile(
                     dense: true,
                     title: Text('${lotWho(s, isMixKey: 'source_is_mix')}  •  ${s['category_name']} - ${s['type_name']}'), // v101: نام فروشنده / لات
-                    subtitle: Text('کد ${s['code'] ?? '-'}  •  ${faNum(s['weight'] as num)} کیلو (خالص)  •  '
+                    subtitle: Text('کد ${s['code'] ?? '-'}\u200F  •  ${faNum(s['weight'] as num)} کیلو (خالص)  •  '
                         '${jalaliDate(s['source_date'] as String)}'
                         '${(((s['small_sacks'] as num?) ?? 0) > 0 || ((s['large_sacks'] as num?) ?? 0) > 0) ? '\nگونی مصرفی: کوچک ${faNum((s['small_sacks'] as num?) ?? 0)} / بزرگ ${faNum((s['large_sacks'] as num?) ?? 0)}' : ''}'),
                     isThreeLine: ((s['small_sacks'] as num?) ?? 0) > 0 || ((s['large_sacks'] as num?) ?? 0) > 0,

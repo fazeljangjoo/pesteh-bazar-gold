@@ -5,9 +5,13 @@
 //   • «موجود در انبار»: همهٔ موجودی فعلی (فارغ از سال) با انبار و وضعیت (در انبار / در فراوری / برون‌سپاری‌شده)؛ وزن هیچ ردیفی صفر نیست.
 // بهای تمام‌شدهٔ هر کیلو فقط با «نمایش بها» و فقط وقتی سرور unit_costs می‌دهد (مجوز price.view)؛ لات در فراوری ⇒ آخرین بها + «نهایی نشده».
 // داده: StockApi 'stock.lot_cartex'؛ سرور در دسترس نبود ⇒ محاسبهٔ محلی (lotCartexBuild) از SQLite، بدون فراوری.
+import 'dart:io' show File;
+
 import 'package:flutter/material.dart';
 
 import 'db.dart';
+import 'pdf_output.dart'; // v122
+import 'pdf_service.dart'; // v122
 import 'fmt.dart' show Fmt; // v82
 import 'form_layout.dart' show FormGrid;
 import 'lot_cartex_calc.dart';
@@ -38,9 +42,26 @@ String _og(double? v) => v == null ? '—' : faNum(v, dec: 3);
 String _who(String party, String code, int lotId) => party.isNotEmpty ? party : 'لات ${code.isNotEmpty ? code : '#$lotId'}';
 
 class LotCartexView extends StatefulWidget {
-  const LotCartexView({super.key});
+  const LotCartexView({super.key, this.focusLotId, this.focusDate});
+
+  /// v122: از «رهگیری بهای تمام‌شده» — «دید کلی» فقط روی همین کوت (باز) با دکمهٔ «نمایش همه»؛ سال پسته‌ایِ [focusDate] خودکار.
+  final int? focusLotId;
+  final String? focusDate;
   @override
   State<LotCartexView> createState() => _LotCartexViewState();
+}
+
+/// v122: کارتکس در یک صفحهٔ جدا، باز روی یک کوت (از رهگیری بهای تمام‌شده).
+class LotCartexFocusScreen extends StatelessWidget {
+  const LotCartexFocusScreen({super.key, required this.lotId, this.code = '', this.date});
+  final int lotId;
+  final String code;
+  final String? date;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('کارتکس — کوت ${code.isNotEmpty ? code : '#$lotId'}')),
+        body: LotCartexView(focusLotId: lotId, focusDate: date),
+      );
 }
 
 class _LotCartexViewState extends State<LotCartexView> with SingleTickerProviderStateMixin {
@@ -56,10 +77,13 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
   static bool _showCost = false;
   Map<int, double> _costs = <int, double>{};
   List<WhOption> _localWhs = <WhOption>[]; // v109: نام انبارها وقتی سرور نمی‌فرستد
+  int? _focus; // v122: فقط همین کوت در «دید کلی»
+  bool _focusYearDone = false;
 
   @override
   void initState() {
     super.initState();
+    _focus = widget.focusLotId;
     _tc = TabController(length: 2, vsync: this);
     StockLookup.warehouses(includeInactive: true).then((List<WhOption> w) {
       if (mounted) setState(() => _localWhs = w);
@@ -111,6 +135,73 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
       _err = err;
       _loading = false;
     });
+    // v122: کوتِ سال دیگر ⇒ یک بار سال پسته‌ایِ همان تاریخ را بیاور
+    final String fd = widget.focusDate ?? '';
+    if (!_focusYearDone && r != null && fd.length >= 10 && (fd.substring(0, 10).compareTo(r.from) < 0 || fd.substring(0, 10).compareTo(r.to) > 0)) {
+      _focusYearDone = true;
+      _yearStart = lotCartexStartYearOf(fd.substring(0, 10), r.month, r.day);
+      await _load();
+    }
+    _focusYearDone = true;
+  }
+
+  /// v122: چاپ «دید کلی» (همان ردیف‌های فیلترشده؛ جدول راست‌به‌چپ؛ ورودی‌های کوت زیر همان کوت).
+  Future<void> _printOverview() async {
+    final r = _r;
+    if (r == null) return;
+    final bool cost = _costOn;
+    final List<String> headers = <String>['نوع', 'نام / کوت', 'کد', 'وزن (کیلو)', 'مانده (کیلو)', 'فروخته (کیلو)', 'انس', 'گرم', 'تاریخ', 'وضعیت / منبع', 'خریدار', if (cost) 'بهای هر کیلو'];
+    final List<List<String>> rows = <List<String>>[];
+    for (final t in r.types) {
+      for (final x in t.tree.where(_hitTree)) {
+        final bool blend = x.kind == 'blend';
+        rows.add(<String>[
+          t.typeName.isEmpty ? '(بدون نوع)' : t.typeName,
+          blend ? 'کوت ${x.code.isNotEmpty ? x.code : '#${x.lotId}'}' : _who(x.party, x.code, x.lotId),
+          x.code,
+          faNum(x.weightKg, dec: 3),
+          faNum(x.remainingKg, dec: 3),
+          x.soldKg > 0 ? faNum(x.soldKg, dec: 3) : '',
+          _og(x.ounce),
+          _og(x.gram),
+          _jd(x.entryDate),
+          <String>[if (x.status.isNotEmpty) x.status, if (x.sourceLabel.isNotEmpty) x.sourceLabel].join(' — '),
+          x.buyers.join('، '),
+          if (cost) _costTxt(x.lotId, x.unfinished),
+        ]);
+        if (blend) {
+          for (final b in x.blendItems) {
+            rows.add(<String>[
+              '',
+              '   ↲ ورودی: ${_who(b.party, b.code, b.lotId)}',
+              b.code,
+              faNum(b.weightKg, dec: 3),
+              '',
+              '',
+              _og(b.ounce),
+              _og(b.gram),
+              _jd(b.entryDate),
+              b.typeName,
+              '',
+              if (cost) _costs[b.lotId] == null ? '' : Fmt.money(_costs[b.lotId]!),
+            ]);
+          }
+        }
+      }
+    }
+    try {
+      final File f = await PdfService.buildTableReport(
+        title: _focus != null ? 'کارتکس — کوت' : 'کارتکس — دید کلی',
+        subtitle: '${r.label.isNotEmpty ? '${r.label}  ·  ' : ''}از ${_jd(r.from)} تا ${_jd(r.to)}${_q.isNotEmpty ? '  ·  جست‌وجو: $_q' : ''}',
+        headers: headers,
+        rows: rows,
+        filePrefix: 'cartex',
+        pageNumbers: true,
+      );
+      if (mounted) await PdfOutput.show(context, f);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ساخت PDF ناموفق بود: $e')));
+    }
   }
 
   /// آفلاین: فقط خرید/فروش/کوت از آینهٔ SQLite؛ فراوری/شکست فقط روی سرور است.
@@ -171,7 +262,8 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
 
   // ---------------- فیلتر جست‌وجو (نام طرف، کد، خریدار، لات‌های ورودی/منبع) ----------------
   bool _hitText(String s) => _q.isEmpty || persianSortKey(s).contains(persianSortKey(_q));
-  bool _hitTree(LotCartexTreeRow x) =>
+  bool _hitTree(LotCartexTreeRow x) => (_focus == null || x.lotId == _focus) && _hitTree0(x); // v122
+  bool _hitTree0(LotCartexTreeRow x) =>
       _q.isEmpty ||
       _hitText(x.party) ||
       _hitText(x.code) ||
@@ -188,6 +280,17 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
       _topBar(context, r),
       if (r != null && r.offline)
         _banner('اتصال به سرور برقرار نیست؛ داده از اطلاعات محلی محاسبه شد (فراوری، شکست و برون‌سپاری نمایش داده نمی‌شود).'),
+      if (_focus != null) // v122
+        Container(
+          color: Colors.indigo.withAlpha(25),
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 2),
+          child: Row(children: [
+            const Icon(Icons.filter_alt_outlined, size: 18, color: Colors.indigo),
+            const SizedBox(width: 6),
+            const Expanded(child: Text('فقط همین کوت در «دید کلی» نمایش داده می‌شود', style: TextStyle(fontSize: 12))),
+            TextButton(onPressed: () => setState(() => _focus = null), child: const Text('نمایش همه')),
+          ]),
+        ),
       if (r != null && r.legacy)
         _banner('سرور هنوز به‌روز نشده؛ انبار، خریدار و وضعیت فراوری نمایش داده نمی‌شود و «موجود در انبار» فقط لات‌های همین سال است.'),
       TabBar(controller: _tc, tabs: const [
@@ -230,6 +333,7 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
           label: const Text('تنظیم بازه'),
         ),
         IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+        IconButton(tooltip: 'چاپ دید کلی', onPressed: r == null ? null : _printOverview, icon: const Icon(Icons.print_outlined)), // v122
         if (_canCost)
           FilterChip(
             selected: _showCost,
@@ -370,7 +474,7 @@ class _LotCartexViewState extends State<LotCartexView> with SingleTickerProvider
       decoration: BoxDecoration(border: Border.all(color: c.withAlpha(120)), borderRadius: BorderRadius.circular(8), color: c.withAlpha(12)),
       child: ExpansionTile(
         key: PageStorageKey<String>('lotcartex109-blend-${x.lotId}'),
-        initiallyExpanded: false,
+        initiallyExpanded: _focus == x.lotId, // v122: کوتِ هدف باز
         leading: Icon(Icons.merge_type, color: c),
         title: Text('$title  ·  ${faNum(x.blendItems.length, dec: 0)} لات ورودی', style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: body,

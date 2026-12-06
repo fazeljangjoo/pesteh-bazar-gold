@@ -5,7 +5,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'broker_cost_calc.dart' show BrokerCost; // v123
 import 'db.dart';
+import 'fmt.dart' show Fmt; // v123
 import 'pdf_output.dart' show PdfOutput;
 import 'pdf_service.dart' show PdfService;
 import 'perms.dart' show StaffPerms;
@@ -36,7 +38,7 @@ String _num(double? v, {int dec = 2}) => v == null ? '—' : faNum(v, dec: dec);
 
 /// PDF مشخصات لات. [kv] مشخصات خود لات؛ [inputs] لات‌های ورودی کوت (خالی ⇒ لات ساده).
 Future<File> buildLotDetailsPdf({required String title, String subtitle = '', required List<List<String>> kv, List<LotPrintInput> inputs = const <LotPrintInput>[], bool blend = true, required bool showPrice, List<String> signatures = const <String>[]}) {
-  final List<String> headers = <String>['کد', 'فروشنده / نام لات', 'نوع و دسته', 'وزن (کیلو)', 'عدل کوچک/بزرگ', 'گرم', 'انس', if (showPrice) 'فی هر کیلو'];
+  final List<String> headers = <String>['کد', 'فروشنده / نام لات', 'نوع و دسته', 'وزن (کیلو)', 'عدل کوچک/بزرگ', 'گرم', 'انس', if (showPrice) 'بهای هر کیلو'];
   return PdfService.buildTableReport(
     title: title,
     subtitle: subtitle,
@@ -46,7 +48,7 @@ Future<File> buildLotDetailsPdf({required String title, String subtitle = '', re
       for (final LotPrintInput x in inputs)
         <String>[
           x.code.isEmpty ? '—' : x.code, x.who, x.type, faNum(x.kg), '${faNum(x.small, dec: 0)}/${faNum(x.large, dec: 0)}',
-          _num(x.gram), _num(x.ounce), if (showPrice) x.price == null || x.price! <= 0 ? '—' : faNum(x.price!, dec: 0),
+          _num(x.gram), _num(x.ounce), if (showPrice) x.price == null || x.price! <= 0 ? '—' : Fmt.money(x.price!, label: false), // v123: واحد نمایش
         ],
     ],
     footnote: !blend || inputs.isEmpty ? '' :'جدول بالا: لات‌های ورودی این کوت (${faNum(inputs.length, dec: 0)} لات، جمع ${faNum(inputs.fold<double>(0, (double s, LotPrintInput x) => s + x.kg))} کیلو).',
@@ -76,7 +78,7 @@ Future<void> printLotDetails(BuildContext context, Map<String, dynamic> lot) asy
           large: _n(s['large_sacks']),
           ounce: _nn(s['ounce']),
           gram: _nn(s['gram']),
-          price: _nn(s['price']),
+          price: _nn(s['unit_cost'] ?? s['price']), // v123: بهای تمام‌شدهٔ ورودی
         ),
     ];
     final double net = _n(lot['net_weight']), waste = _n(lot['waste']);
@@ -92,7 +94,7 @@ Future<void> printLotDetails(BuildContext context, Map<String, dynamic> lot) asy
       <String>['گرم', _num(_nn(lot['gram']))],
       if (waste > 0.0005) <String>['کم‌بود وزن', '${faNum(waste)} کیلو'],
       if (waste < -0.0005) <String>['زیادبود وزن', '${faNum(-waste)} کیلو'],
-      if (price && _nn(lot['price']) != null) <String>['بهای تمام‌شدهٔ هر کیلو', faNum(_n(lot['price']), dec: 0), 'b'],
+      if (price && BrokerCost.lotCostPerKg(lot) != null) <String>['بهای تمام‌شدهٔ هر کیلو', Fmt.money(BrokerCost.lotCostPerKg(lot)!), 'b'], // v123: + دلالی و کارگری/حمل
       if (_t(lot['note']).isNotEmpty) <String>['توضیحات', _t(lot['note'])],
     ];
     final bool blend = inputs.isNotEmpty;

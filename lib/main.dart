@@ -3,6 +3,7 @@ import 'cheque_ui.dart';
 import 'payroll_ui.dart'; // T11.4
 import 'dart:async';
 import 'perms.dart'; // T02.2
+import 'cost_trace_ui.dart' show CostTraceScreen; // v122
 import 'user_badge.dart'; // v89
 import 'marketing_ui.dart' show MarketingHomeScreen; // v90
 import 'menu_layout.dart'; // v91: پین و پوشهٔ «سایر» در منوی کناری
@@ -522,6 +523,15 @@ class _HomeShellState extends State<HomeShell> {
                 onTap: () {
                   _closeMenu(context);
                   _push(context, MaterialPageRoute<void>(builder: (_) => const StockTransferScreen()));
+                },
+              ),
+              if (StaffPerms.I.canPriceIn('stock')) // v122: رهگیری بهای تمام‌شده
+              ListTile(
+                leading: const Icon(Icons.timeline),
+                title: const Text('رهگیری بها تمام شده'),
+                onTap: () {
+                  _closeMenu(context);
+                  _push(context, MaterialPageRoute<void>(builder: (_) => const CostTraceScreen()));
                 },
               ),
               if (StaffPerms.I.can('profit.view')) // v89

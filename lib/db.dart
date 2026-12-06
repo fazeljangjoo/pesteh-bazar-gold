@@ -2449,7 +2449,7 @@ class AppDb {
     final d = await db;
     return d.rawQuery('''
         SELECT ms.*, p.type_name AS type_name, p.code AS code, p.date AS source_date, c.name AS category_name,
-               p.seller AS seller, p.ounce AS ounce, p.gram AS gram, p.price AS price, p.is_mix AS source_is_mix, p.base_type AS base_type -- v100: چاپ لات کوت
+               p.seller AS seller, p.ounce AS ounce, p.gram AS gram, p.price AS price, p.is_mix AS source_is_mix, p.base_type AS base_type, $kLotCostSql AS unit_cost -- v100: چاپ لات کوت؛ v123: بهای تمام‌شده
         FROM mix_sources ms
         JOIN purchases p ON p.id = ms.source_purchase_id
         JOIN categories c ON c.id = p.category_id

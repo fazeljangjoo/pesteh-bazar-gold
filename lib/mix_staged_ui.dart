@@ -9,6 +9,7 @@ import 'dart:io' show File;
 import 'package:flutter/material.dart';
 
 import 'db.dart';
+import 'broker_cost_calc.dart' show BrokerCost; // v123
 import 'fmt.dart' show Fmt, MoneyField;
 import 'mix_form.dart' show MixForm;
 import 'pdf_output.dart';
@@ -370,7 +371,8 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
     if (!_inputsChanged) return ReturnsHelp.d(_info?['input_value']);
     double v = 0;
     for (final _InRow r in _ins) {
-      v += (parseNum(r.kg.text) ?? 0) * ReturnsHelp.d(_lots[r.lot]?['price']);
+      final Map<String, dynamic>? l = _lots[r.lot];
+      v += (parseNum(r.kg.text) ?? 0) * (l == null ? 0 : (BrokerCost.lotCostPerKg(l) ?? 0)); // v123: بهای تمام‌شده، نه فقط فی
     }
     return v;
   }
@@ -508,7 +510,7 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
 
   String _lotLabel(Map<String, dynamic> l) {
     final String who = '${l['seller'] ?? ''}'.trim().isNotEmpty ? '${l['seller']}' : '${l['type_name'] ?? ''}';
-    return '$who · ${l['code'] ?? ''} · ${faNum(_avail(ReturnsHelp.d(l['id']).toInt()))} کیلو';
+    return '$who · ${l['code'] ?? ''}\u200F · ${faNum(_avail(ReturnsHelp.d(l['id']).toInt()))} کیلو';
   }
 
   /// v120: چاپ لات‌های ورودی (حوالهٔ انبار برای کوت‌ریختن) پیش از گزارش پایانی. بدون مبلغ.
