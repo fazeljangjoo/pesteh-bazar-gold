@@ -648,4 +648,31 @@ void main() {
       expect(e.totals.docCount, 0);
     });
   });
+
+  group('v122 طرف‌های دفتری در تاریخچه و بررسی', () {
+    test('تسعیری که فقط صندوق ارزی و قرض دارد، جمع سود/زیانش صفر نیست', () {
+      final FxRevalRecord r = FxRevalRecord.fromJson(<String, dynamic>{
+        'id': 5, 'as_of': '2026-11-30', 'status': 'active', 'rev_status': 'posted',
+        'ar_up': 0, 'ar_down': 0, 'ap_up': 0, 'ap_down': 0, 'net_delta': 3000000,
+        'detail': <String, dynamic>{
+          'items': <dynamic>[], 'docs': <dynamic>[],
+          'parties': <dynamic>[
+            <String, dynamic>{'party': 'صندوق دلاری', 'side': 'tc', 'up': 5000000, 'down': 0},
+            <String, dynamic>{'party': 'رضا', 'side': 'lt', 'up': 0, 'down': 2000000},
+          ],
+        },
+      });
+      expect(r.totalGain, 5000000);
+      expect(r.totalLoss, 2000000);
+      expect(r.snapshot!.hasChanges, isTrue);
+    });
+
+    test('open_docs طرف‌های دفتری را هم می‌شمارد', () {
+      final FxRevalCheck c = FxRevalCheck.fromJson(<String, dynamic>{
+        'as_of': '2026-11-30', 'open_docs': <String, dynamic>{'ar': 1, 'ap': 0, 'xr': 2, 'tc': 1},
+      });
+      expect(c.openDocsBook, 3);
+      expect(c.openDocs, 4);
+    });
+  });
 }

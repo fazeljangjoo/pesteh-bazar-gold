@@ -100,12 +100,15 @@ String fxRevalSideOf(Object? v) {
   return s == 'ap' || kFxRevalBookSides.containsKey(s) ? s : 'ar';
 }
 
+/// v122: ترتیب نمایش گروه‌ها: طلب، بدهی، سپس طرف‌های دفتری.
+const List<String> _kSideOrder = <String>['ar', 'ap', 'xr', 'ai', 'ao', 'lg', 'lt', 'tc', 'tb'];
+
 /// v92: جمع افزایش/کاهش همهٔ طرف‌های دفتری (xr_up + ai_up + …)
 int _bookSum(Map<String, dynamic> j, String suffix) {
   int t = 0;
   for (final String s in kFxRevalBookSides.keys) {
     final Object? v = j['${s}_$suffix'];
-    t += v is num ? v.toInt() : (int.tryParse('${v ?? ''}') ?? 0);
+    t += _i(v); // v122: "12.0" هم خوانده می‌شود
   }
   return t;
 }
@@ -306,7 +309,7 @@ List<FxRevalDocGroup> fxRevalGroupDocs(List<FxRevalDoc> docs, {bool byParty = tr
   out.sort((FxRevalDocGroup a, FxRevalDocGroup b) {
     final int c = a.ccy.compareTo(b.ccy);
     if (c != 0) return c;
-    if (a.side != b.side) return a.side == 'ar' ? -1 : 1;
+    if (a.side != b.side) return _kSideOrder.indexOf(a.side).compareTo(_kSideOrder.indexOf(b.side)); // v122: ترتیب پایدار برای همهٔ طرف‌ها
     return (a.party ?? '').compareTo(b.party ?? '');
   });
   return List<FxRevalDocGroup>.unmodifiable(out);
@@ -549,6 +552,7 @@ class FxRevalCheck {
   final List<FxRevalRate> rates;
   final int openDocsAr;
   final int openDocsAp;
+  final int openDocsBook; // v122: صراف، علی‌الحساب، قرض، صندوق/بانک ارزی
   final int? activeRevalId; // تسعیر فعالِ همان تاریخ (null = ندارد)
   final String? activeRevalStatus;
   final bool fiscalOk;
@@ -565,6 +569,7 @@ class FxRevalCheck {
     this.rates = const <FxRevalRate>[],
     this.openDocsAr = 0,
     this.openDocsAp = 0,
+    this.openDocsBook = 0,
     this.activeRevalId,
     this.activeRevalStatus,
     this.fiscalOk = false,
@@ -587,6 +592,7 @@ class FxRevalCheck {
       rates: FxRevalRate.listFrom(j['rates']),
       openDocsAr: _i(open['ar']),
       openDocsAp: _i(open['ap']),
+      openDocsBook: kFxRevalBookSides.keys.fold<int>(0, (int t, String s) => t + _i(open[s])),
       activeRevalId: actM.isEmpty ? null : _i(actM['id']),
       activeRevalStatus: actM.isEmpty ? null : _sn(actM['status']),
       fiscalOk: _b(fy['ok']),
@@ -601,7 +607,7 @@ class FxRevalCheck {
   }
 
   DateTime? get asOfDate => _parseDate(asOf);
-  int get openDocs => openDocsAr + openDocsAp;
+  int get openDocs => openDocsAr + openDocsAp + openDocsBook;
   bool get hasActiveReval => activeRevalId != null;
 
   bool hasProblem(String code) {
@@ -714,6 +720,16 @@ class FxRevalRecord {
       } else {
         merged['items'] = raw; // ردیف قدیمی: آرایهٔ items
       }
+      // v122: جدول فقط ستون‌های ar/ap دارد؛ جمع طرف‌های دفتری (صراف، صندوق، قرض، …) از parties ذخیره‌شده ساخته می‌شود
+      if (raw is Map) {
+        for (final dynamic x in _l(raw['parties'])) {
+          final Map<String, dynamic> q = _m(x);
+          final String s = _s(q['side']);
+          if (!kFxRevalBookSides.containsKey(s)) continue;
+          merged['${s}_up'] = _i(merged['${s}_up']) + _i(q['up']);
+          merged['${s}_down'] = _i(merged['${s}_down']) + _i(q['down']);
+        }
+      }
       snap = FxRevalPreview.fromJson(merged);
     }
     return FxRevalRecord(
@@ -762,8 +778,8 @@ class FxRevalRecord {
   bool get isGain => netGain > 0;
   bool get isLoss => netGain < 0;
 
-  int get totalGain => arUp + apDown;
-  int get totalLoss => arDown + apUp;
+  int get totalGain => snapshot?.totalGain ?? (arUp + apDown); // v122: + طرف‌های دفتری
+  int get totalLoss => snapshot?.totalLoss ?? (arDown + apUp);
 }
 
 // ───────────────────────── خروجی Excel/PDF ─────────────────────────

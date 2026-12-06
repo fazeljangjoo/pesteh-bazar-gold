@@ -790,7 +790,8 @@ class _CheckPanel extends StatelessWidget {
     w.add(Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
-        'طلب (فروش): ${Fmt.number(c.openDocsAr)} فاکتور   •   بدهی (خرید): ${Fmt.number(c.openDocsAp)} فاکتور',
+        'طلب (فروش): ${Fmt.number(c.openDocsAr)} فاکتور   •   بدهی (خرید): ${Fmt.number(c.openDocsAp)} فاکتور'
+        '${c.openDocsBook > 0 ? '   •   صراف/علی‌الحساب/قرض/صندوق و بانک ارزی: ${Fmt.number(c.openDocsBook)} مورد' : ''}', // v122
       ),
     ));
     if (c.ignoredCheques > 0) {
