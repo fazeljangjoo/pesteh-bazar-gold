@@ -115,9 +115,10 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
   Future<void> _call(String action, Map<String, dynamic> p, {String done = 'ذخیره شد'}) async {
     setState(() => _busy = true);
     try {
-      await StockApi.call(action, p);
+      final Map<String, dynamic> r = await StockApi.call(action, p);
       if (!mounted) return;
-      snack(context, done);
+      final List<dynamic> warn = (r['warnings'] as List<dynamic>?) ?? <dynamic>[]; // v126: e.g. reversing entry waits for the next year
+      snack(context, warn.isEmpty ? done : '$done\n${warn.join('\n')}');
       await _load();
     } on StockApiException catch (e) {
       if (!mounted) return;
@@ -349,6 +350,79 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
     amount.dispose();
   }
 
+  /// v126 — سوخت مطالبات یک مشتری از محل ذخیره (یا برگشت مبلغ سوخت‌شده).
+  Future<void> _writeoffDialog([Map<String, dynamic>? w]) async {
+    final Map<String, dynamic> v = <String, dynamic>{...?w};
+    final TextEditingController amount = TextEditingController(text: rialText(v['amount']));
+    final TextEditingController note = TextEditingController(text: '${v['note'] ?? ''}');
+    String kind = '${v['kind'] ?? 'writeoff'}';
+    String date = '${v['date'] ?? _iso(DateTime.now())}';
+    int taf = _i(v['tafsili_id']);
+    final bool? save = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter set) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('سوخت / برگشت مطالبات'),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+                  SegmentedButton<String>(
+                    segments: const <ButtonSegment<String>>[
+                      ButtonSegment<String>(value: 'writeoff', label: Text('سوخت')),
+                      ButtonSegment<String>(value: 'recovery', label: Text('برگشت سوخت‌شده')),
+                    ],
+                    selected: <String>{kind},
+                    onSelectionChanged: (Set<String> s) => set(() => kind = s.first),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    kind == 'writeoff'
+                        ? 'طلب وصول‌نشدنی این مشتری از حساب‌های دریافتنی حذف می‌شود: بدهکار ذخیره مطالبات مشکوک‌الوصول، بستانکار حساب‌های دریافتنی. هزینه‌ای ثبت نمی‌شود؛ هزینه با سند تعدیلی ذخیره شناسایی شده است.'
+                        : 'مبلغ سوخت‌شده‌ای که مشتری دوباره پرداخت می‌کند اول به طلب برمی‌گردد (بدهکار حساب‌های دریافتنی، بستانکار ذخیره)؛ سپس دریافت را مثل همیشه ثبت کنید.',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  _tafTile('مشتری (تفصیلی)', taf, (int x) => set(() => taf = x)),
+                  _dateTile('تاریخ', date, (String d) => set(() => date = d)),
+                  TextField(controller: amount, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'مبلغ (${Fmt.unitLabel()})')),
+                  TextField(controller: note, decoration: const InputDecoration(labelText: 'شرح (مثلاً ورشکستگی مشتری)')),
+                ]),
+              ),
+            ),
+            actions: <Widget>[
+              if (w != null)
+                TextButton(
+                  onPressed: () async {
+                    if (await confirm(ctx, 'سند این سوخت حذف (یا اگر قطعی است، معکوس) می‌شود. ادامه می‌دهید؟') && ctx.mounted) {
+                      Navigator.pop(ctx, false);
+                      _call('adjust.writeoff_delete', <String, dynamic>{'id': w['id']}, done: 'حذف شد');
+                    }
+                  },
+                  child: const Text('حذف', style: TextStyle(color: Colors.red)),
+                ),
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ثبت')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (save == true) {
+      await _call('adjust.writeoff_save', <String, dynamic>{
+        if (w != null) 'id': w['id'],
+        'kind': kind,
+        'date': date,
+        'tafsili_id': taf,
+        'amount': rialOf(amount.text),
+        'note': note.text.trim(),
+      }, done: 'سند ثبت شد');
+    }
+    amount.dispose();
+    note.dispose();
+  }
+
   Widget _dateTile(String label, String iso, ValueChanged<String> onPick) => ListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,
@@ -456,7 +530,30 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
             ].join(' · ')),
             trailing: Text(_m(prepaid ? it['share_year'] : it['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
+        if (!prepaid) _reverseSwitch(),
       ],
+    );
+  }
+
+  /// v126 — سند عکس (برگشتی) هزینه‌های پرداختنی در روز اول سال بعد (کتاب، فصل ۴؛ اختیاری).
+  Widget _reverseSwitch() {
+    final bool on = _d!['reverse_accruals'] == true;
+    final Map<String, dynamic>? next = _d!['next_year'] == null ? null : Map<String, dynamic>.from(_d!['next_year'] as Map);
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      value: on,
+      onChanged: !_canEdit || !_open || _busy
+          ? null
+          : (bool v) => _call('adjust.fy_save', <String, dynamic>{'fiscal_year_id': _fy, 'reverse_accruals': v ? 1 : 0},
+              done: v ? 'با «ثبت سندهای تعدیلی» سند عکس صادر می‌شود' : 'با «ثبت سندهای تعدیلی» سند عکس حذف می‌شود'),
+      title: const Text('سند عکس در روز اول سال بعد'),
+      subtitle: Text(
+        next == null
+            ? 'سال مالی بعد هنوز تعریف نشده است؛ سند عکس پس از تعریف آن صادر می‌شود.'
+            : 'بدهکار هزینه‌های پرداختنی، بستانکار هزینه، به تاریخ ${_jd(next['start_date'])} (سال ${next['name']}). پرداخت سال بعد را می‌توان مثل یک هزینهٔ عادی ثبت کرد.',
+        style: const TextStyle(fontSize: 11),
+      ),
     );
   }
 
@@ -466,7 +563,7 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
     return _section(
       title: 'ذخیره مطالبات مشکوک‌الوصول',
       help: 'روش ذخیره: ماندهٔ ذخیره به مبلغ هدف می‌رسد (بدهکار هزینه مطالبات مشکوک‌الوصول، بستانکار ذخیره). '
-          'سوخت شدن طلب یک مشتری را با سند دستی ثبت کنید: بدهکار ذخیره، بستانکار حساب‌های دریافتنی (با تفصیلی همان مشتری).',
+          'طلب وصول‌نشدنی یک مشتری را با «سوخت مطالبات» از محل همین ذخیره حذف کنید.',
       children: <Widget>[
         Text('ماندهٔ بدهکاران در پایان سال: ${_m(ar)} · ماندهٔ فعلی ذخیره: ${_m(dd['allowance_now'])}'),
         const SizedBox(height: 6),
@@ -505,6 +602,24 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
             padding: const EdgeInsets.only(top: 6),
             child: Text('${_i(dd['delta']) > 0 ? 'افزایش' : 'کاهش'} ذخیره با ثبت سند: ${_m(_i(dd['delta']).abs())}', style: TextStyle(color: Colors.orange.shade900)),
           ),
+        // v126: write-offs and recoveries of the year
+        const Divider(),
+        Row(children: <Widget>[
+          const Expanded(child: Text('سوخت و برگشت مطالبات امسال', style: TextStyle(fontWeight: FontWeight.w600))),
+          if (_canEdit)
+            TextButton.icon(onPressed: _busy ? null : () => _writeoffDialog(), icon: const Icon(Icons.remove_circle_outline, size: 18), label: const Text('سوخت مطالبات')),
+        ]),
+        if (_list(_d!['writeoffs']).isEmpty) const Text('سندی ثبت نشده است.', style: TextStyle(fontSize: 12)),
+        for (final Map<String, dynamic> w in _list(_d!['writeoffs']))
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            onTap: _canEdit ? () => _writeoffDialog(w) : null,
+            leading: Icon(w['kind'] == 'recovery' ? Icons.undo : Icons.money_off, size: 20),
+            title: Text('${w['kind'] == 'recovery' ? 'برگشت' : 'سوخت'} · ${w['party']}'),
+            subtitle: Text('${_jd(w['date'])}${'${w['note'] ?? ''}'.isEmpty ? '' : ' · ${w['note']}'}'),
+            trailing: Text(_m(w['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
+          ),
       ],
     );
   }
@@ -528,6 +643,15 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
             onTap: vs[e.key] == null
                 ? null
                 : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => VoucherDetailScreen(id: _i((vs[e.key] as Map)['id'])))).then((_) => _load()),
+          ),
+        if (vs['adj_accrual_rev'] != null) // v126
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('سند عکس هزینه‌های پرداختنی (اول سال بعد)'),
+            subtitle: Text('سند ${(vs['adj_accrual_rev'] as Map)['number'] == null ? 'پیش‌نویس' : faNum(_i((vs['adj_accrual_rev'] as Map)['number']), dec: 0)} · ${voucherStatusFa((vs['adj_accrual_rev'] as Map)['status'])}'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => VoucherDetailScreen(id: _i((vs['adj_accrual_rev'] as Map)['id'])))).then((_) => _load()),
           ),
         if (_canEdit && _open)
           Align(
