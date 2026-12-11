@@ -71,6 +71,7 @@ class _TrialBalanceScreenState extends State<TrialBalanceScreen> {
   int _cols = 6;
   String _status = 'posted';
   bool _hideZero = true;
+  bool _preClose = false; // v124: تراز پیش از بستن (بدون سند اختتامیه)
   int? _fy;
   DateTime? _from;
   DateTime? _to;
@@ -107,6 +108,7 @@ class _TrialBalanceScreenState extends State<TrialBalanceScreen> {
     if (_fy != null) p['fiscal_year_id'] = _fy;
     if (_from != null) p['from'] = _iso(_from!);
     if (_to != null) p['to'] = _iso(_to!);
+    if (_preClose) p['pre_close'] = 1;
     if (csv) p['csv'] = 1;
     return p;
   }
@@ -140,7 +142,7 @@ class _TrialBalanceScreenState extends State<TrialBalanceScreen> {
     _load();
   }
 
-  String get _subtitle => 'سطح ${kTbLevels[_level]} · ${_cols == 2 ? 'دو' : (_cols == 4 ? 'چهار' : 'شش')} ستونی · ${kTbStatuses[_status]} · مبالغ به ${Fmt.unitLabel()}'
+  String get _subtitle => 'سطح ${kTbLevels[_level]} · ${_cols == 2 ? 'دو' : (_cols == 4 ? 'چهار' : 'شش')} ستونی · ${kTbStatuses[_status]}${_preClose ? ' · پیش از بستن حساب‌ها' : ''} · مبالغ به ${Fmt.unitLabel()}'
       '${_from == null && _to == null ? '' : ' · ${_from == null ? '-' : jalaliDateFromDt(_from!)} تا ${_to == null ? '-' : jalaliDateFromDt(_to!)}'}';
 
   Future<void> _pdf() async {
@@ -175,6 +177,25 @@ class _TrialBalanceScreenState extends State<TrialBalanceScreen> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(color: ok ? Colors.green.shade50 : Colors.red.shade50, borderRadius: BorderRadius.circular(8)),
       child: Text(ok ? 'تراز متعادل است (جمع بدهکار = جمع بستانکار)' : 'عدم تعادل در ستون: $bad', style: TextStyle(color: ok ? Colors.green.shade800 : Colors.red.shade800, fontWeight: FontWeight.bold)),
+    );
+  }
+
+  /// v124: حساب‌های کنترل (دریافتنی/پرداختنی/پیش‌دریافت/پیش‌پرداخت/صرافان/مساعده) باید با جمع مانده‌های تفصیلی برابر باشند.
+  /// Older servers send no `control_check`: nothing is shown.
+  Widget _controlBanner() {
+    final Map<String, dynamic>? r = _rep;
+    final dynamic cc = r?['control_check'];
+    if (cc is! Map || cc['ok'] == true) return const SizedBox.shrink();
+    final List<String> bad = <String>[
+      for (final dynamic e in (cc['items'] as List<dynamic>? ?? <dynamic>[]))
+        if (e is Map && e['ok'] != true) '${e['code']} ${e['name']}: ${_m((e['untagged'] as num).abs())} ${sideFa((e['untagged'] as num) > 0 ? 'debit' : 'credit')} بدون تفصیلی',
+    ];
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(8)),
+      child: Text('مانده حساب کنترل با جمع تفصیلی‌ها برابر نیست:\n${bad.join('\n')}', style: TextStyle(color: Colors.orange.shade900)),
     );
   }
 
@@ -280,11 +301,21 @@ class _TrialBalanceScreenState extends State<TrialBalanceScreen> {
                   _load();
                 },
               ),
+              FilterChip(
+                label: const Text('پیش از بستن حساب‌ها'),
+                tooltip: 'بدون سند اختتامیه: مانده درآمدها و هزینه‌ها قبل از انتقال به سود انباشته',
+                selected: _preClose,
+                onSelected: (bool v) {
+                  setState(() => _preClose = v);
+                  _load();
+                },
+              ),
             ]),
           ),
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, style: const TextStyle(color: Colors.red))),
           _banner(),
+          _controlBanner(),
           Expanded(child: _grid()),
         ]),
       ),

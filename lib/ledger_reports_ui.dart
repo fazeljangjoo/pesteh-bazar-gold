@@ -109,6 +109,8 @@ class LedgerReportsScreen extends StatefulWidget {
 class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
   late String _mode;
   String _status = 'posted';
+  bool _perVoucher = true; // v124: دفتر کل به روش کتاب: هر سند یک ردیف (فقط برای حسابی که زیرحساب دارد)
+  bool _preClose = false; // v124: بدون سند اختتامیه
   int? _fy;
   int? _accountId;
   int? _tafsiliId;
@@ -169,8 +171,13 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
     if (_noTo.text.trim().isNotEmpty) p['no_to'] = int.tryParse(toEnDigits(_noTo.text.trim())) ?? 0;
     if (_accountId != null) p['account_id'] = _accountId;
     if (_tafsiliId != null) p['tafsili_id'] = _tafsiliId;
+    if (_mode == 'ledger' && _perVoucher) p['per_voucher'] = 1; // v124: older servers ignore it
+    if (_preClose) p['pre_close'] = 1;
     return p;
   }
+
+  /// v124: the picked ledger account has sub-accounts (only then «به تفکیک سند» changes anything).
+  bool get _hasChildren => _mode == 'ledger' && _rep?['account'] is Map && (_rep!['account'] as Map)['is_leaf'] == false;
 
   String get _action => _mode == 'journal' ? 'reports.journal' : (_mode == 'ledger' ? 'reports.ledger' : 'reports.tafsili');
 
@@ -236,6 +243,8 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
     final List<String> s = <String>[];
     if (_from != null || _to != null) s.add('از ${_from == null ? '-' : jalaliDateFromDt(_from!)} تا ${_to == null ? '-' : jalaliDateFromDt(_to!)}');
     s.add(kLrStatuses[_status] ?? '');
+    if (_hasChildren && _rep?['per_voucher'] == true) s.add('به تفکیک سند'); // v124
+    if (_preClose) s.add('پیش از بستن حساب‌ها');
     s.add('مبالغ به ${Fmt.unitLabel()}'); // v107
     return s.join(' · ');
   }
@@ -401,6 +410,25 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
               _load();
             },
           ),
+        if (_hasChildren)
+          FilterChip(
+            label: const Text('به تفکیک سند'),
+            tooltip: 'هر سند یک ردیف (جمع ردیف‌های زیرحساب‌ها در آن سند)',
+            selected: _perVoucher,
+            onSelected: (bool v) {
+              setState(() => _perVoucher = v);
+              _load();
+            },
+          ),
+        FilterChip(
+          label: const Text('پیش از بستن حساب‌ها'),
+          tooltip: 'بدون سند اختتامیه',
+          selected: _preClose,
+          onSelected: (bool v) {
+            setState(() => _preClose = v);
+            _load();
+          },
+        ),
       ]),
     );
   }
@@ -485,6 +513,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
             onTap: () => _openVoucher(r['voucher_id']),
             title: Text('${r['number'] == null ? 'پیش‌نویس' : 'سند ${faNum(_i(r['number']), dec: 0)}'} · ${_jd(r['date'])} · ${r['account_code']} ${r['account_name']}'),
             subtitle: Text(<String>[
+              if (_i(r['lines']) > 1) '${toFaDigits('${r['lines']}')} ردیف', // v124: per-voucher row
               if ('${r['tafsili_name'] ?? ''}'.isNotEmpty) '${r['tafsili_name']}',
               if ('${r['description'] ?? ''}'.isNotEmpty) '${r['description']}' else '${r['voucher_description'] ?? ''}',
               if (r['source_type'] != 'manual') 'مبدأ: ${voucherSourceFa(r['source_type'], row: r)}', // v107: Persian label, no raw code/id
