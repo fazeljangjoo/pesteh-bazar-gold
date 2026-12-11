@@ -46,6 +46,7 @@ import 'fiscal_ui.dart';
 import 'integrity_ui.dart'; // S16.T16.6b
 import 'vat_report_ui.dart'; // S17.T17.2b
 import 'ebooks_ui.dart';
+import 'adjustments_ui.dart';
 import 'fy_close_ui.dart';
 import 'fy_wizard_ui.dart';
 import 'upgrade_ui.dart';
@@ -748,6 +749,18 @@ class _HomeShellState extends State<HomeShell> {
                     onTap: () {
                       _closeMenu(context);
                       _push(context, MaterialPageRoute<void>(builder: (_) => const LedgerReportsScreen()));
+                    },
+                  ),
+                ),
+              if (StaffPerms.I.can('accounting.view'))
+                FeatureGate(
+                  feature: 'gold.vouchers',
+                  child: ListTile(
+                    leading: const Icon(Icons.tune),
+                    title: const Text('سندهای تعدیلی پایان دوره'), // v125: استهلاک، پیش‌پرداخت، هزینهٔ پرداختنی، ذخیره مطالبات
+                    onTap: () {
+                      _closeMenu(context);
+                      _push(context, MaterialPageRoute<void>(builder: (_) => const AdjustmentsScreen()));
                     },
                   ),
                 ),

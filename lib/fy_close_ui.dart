@@ -63,10 +63,39 @@ class _FyCloseScreenState extends State<FyCloseScreen> {
     return ok == true;
   }
 
-  Future<void> _act(String action, int id) async {
+  /// v125: «بستن سال» confirmation with the textbook option of closing through the income summary account (خلاصه سود و زیان). null = cancelled.
+  Future<bool?> _confirmClose() async {
+    bool summary = false;
+    return showDialog<bool>(
+      context: context,
+      builder: (BuildContext c) => StatefulBuilder(
+        builder: (BuildContext c, StateSetter set) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+              const Text('سند اختتامیه صادر و سال بسته می‌شود. ادامه می‌دهید؟'),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: summary,
+                onChanged: (bool? v) => set(() => summary = v ?? false),
+                title: const Text('بستن از راه حساب «خلاصه سود و زیان»'),
+                subtitle: const Text('مثل کتاب: درآمدها و هزینه‌ها اول به خلاصه سود و زیان، سپس مانده به سود انباشته. نتیجه یکی است.', style: TextStyle(fontSize: 11)),
+              ),
+            ]),
+            actions: <Widget>[
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('انصراف')),
+              FilledButton(onPressed: () => Navigator.pop(c, summary), child: const Text('ادامه')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _act(String action, int id, {Map<String, dynamic> extra = const <String, dynamic>{}}) async {
     setState(() => _busy = true);
     try {
-      final Map<String, dynamic> r = await StockApi.call(action, <String, dynamic>{'id': id});
+      final Map<String, dynamic> r = await StockApi.call(action, <String, dynamic>{'id': id, ...extra});
       if (!mounted) return;
       setState(() {
         _years = _fl(r['items']);
@@ -140,7 +169,8 @@ class _FyCloseScreenState extends State<FyCloseScreen> {
                         if (y['status'] == 'open')
                           FilledButton(
                             onPressed: _busy ? null : () async {
-                              if (await _confirm('سند اختتامیه صادر و سال بسته می‌شود. ادامه می‌دهید؟')) _act('fy.close', (y['id'] as num).toInt());
+                              final bool? summary = await _confirmClose(); // v125
+                              if (summary != null) _act('fy.close', (y['id'] as num).toInt(), extra: <String, dynamic>{if (summary) 'income_summary': 1});
                             },
                             child: const Text('بستن سال'),
                           ),
