@@ -78,7 +78,9 @@ class BrokerCost {
     if (kind != 0) return price;
     final double net = _d(lot['net_weight']);
     if (net <= 0) return null;
-    return price + (usAmount(lot) + _d(lot['labor_cost']) + _d(lot['transport_cost'])) / net;
+    // v124: باسکولِ به عهدهٔ ما + و تخفیف خرید − (روش کتاب، = kLotCostSql)
+    final double weigh = '${lot['side_cost_payer'] ?? ''}' == 'party' ? 0 : _d(lot['weighbridge_cost']);
+    return price + (usAmount(lot) + _d(lot['labor_cost']) + _d(lot['transport_cost']) + weigh - _d(lot['discount_amount'])) / net;
   }
 
   /// پیش‌نمایش فرم خرید: بهای هر کیلو با مقادیر فعلی فرم (کمیسیون هر کیلو مستقیم).

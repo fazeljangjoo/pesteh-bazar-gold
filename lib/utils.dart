@@ -255,11 +255,19 @@ double _brokerUsOf(Map<String, dynamic> m, String amountKey, String payerKey) {
   return v is num ? v.toDouble() : (double.tryParse('$v') ?? 0);
 }
 
-/// هزینهٔ جانبیِ هر کیلو از یک خرید (کارگر + حمل‌ونقل/باسکول + کمیسیون دلالِ خرید (v110) ÷ وزن خالص همان خرید)
+/// v124: هزینه‌های جانبیِ یک خرید عادی به روش کتاب (= PB_LOT_SIDE_SQL سرور) روی ستون‌های با پیشوند p_:
+/// کارگر + حمل + باسکولِ به عهدهٔ ما − تخفیف خرید. لات مخلوط/فراوری (p_is_mix ≠ 0) هزینهٔ جانبی جدا ندارد.
+double lotSideCost(Map<String, dynamic> item) {
+  if (_numOf(item['p_is_mix']) != 0) return 0;
+  final double weigh = '${item['p_side_cost_payer'] ?? ''}' == 'party' ? 0 : _numOf(item['p_weighbridge_cost']);
+  return _numOf(item['p_labor_cost']) + _numOf(item['p_transport_cost']) + weigh - _numOf(item['p_discount_amount']);
+}
+
+/// هزینهٔ جانبیِ هر کیلو از یک خرید (lotSideCost + کمیسیون دلالِ خرید (v110)) ÷ وزن خالص همان خرید
 double purchaseExtraPerKg(Map<String, dynamic> item) {
   final net = _numOf(item['p_net_weight']);
   if (net <= 0) return 0;
-  return (_numOf(item['p_labor_cost']) + _numOf(item['p_transport_cost']) + _brokerUsOf(item, 'p_broker_amount', 'p_broker_payer')) / net;
+  return (lotSideCost(item) + _brokerUsOf(item, 'p_broker_amount', 'p_broker_payer')) / net;
 }
 
 /// هزینهٔ جانبیِ ثبت‌شده در خودِ فروش (کارگر + حمل‌ونقل/باسکول + کمیسیون دلالِ فروش (v110))

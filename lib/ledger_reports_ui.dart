@@ -37,8 +37,7 @@ List<Map<String, dynamic>> _list(dynamic v) => <Map<String, dynamic>>[
 /// Plain-table forms shared by screen, PDF and Excel.
 /// v107: Persian headers with the amount unit, Persian status/source labels, balance as amount + side; [money] lets the e-book keep rial.
 class LedgerTables {
-  static List<String> lineHeadersIn(String unit) =>
-      <String>['سند', 'تاریخ', 'مبدأ', 'حساب', 'تفصیلی', 'شرح', 'بدهکار ($unit)', 'بستانکار ($unit)', 'مانده ($unit)', 'تشخیص'];
+  static List<String> lineHeadersIn(String unit) => <String>['سند', 'تاریخ', 'مبدأ', 'حساب', 'تفصیلی', 'شرح', 'بدهکار ($unit)', 'بستانکار ($unit)', 'مانده ($unit)', 'تشخیص'];
 
   static List<String> get lineHeaders => lineHeadersIn(Fmt.unitLabel());
 
@@ -69,8 +68,77 @@ class LedgerTables {
     return rows;
   }
 
-  static List<String> journalHeadersIn(String unit) =>
-      <String>['سند', 'تاریخ', 'وضعیت', 'مبدأ', 'ردیف', 'حساب', 'تفصیلی', 'شرح', 'بدهکار ($unit)', 'بستانکار ($unit)'];
+  /// v124 — تحریر دفتر به روش کتاب «اصول حسابداری ۱» (هورن‌گرن): ستون مانده دوطرفه، سطر «مانده از قبل»، ستون عطف = شمارهٔ سند روزنامه.
+  static List<String> bookHeadersIn(String unit) =>
+      <String>['تاریخ', 'شرح', 'عطف (ش. سند)', 'بدهکار ($unit)', 'بستانکار ($unit)', 'مانده بدهکار ($unit)', 'مانده بستانکار ($unit)'];
+
+  static List<String> get bookHeaders => bookHeadersIn(Fmt.unitLabel());
+
+  /// [amount, side] ⇒ [مانده بدهکار, مانده بستانکار]: the balance sits in exactly one column (zero ⇒ «-» in the debit column, as in the book).
+  static List<String> _bal(dynamic amount, dynamic side, String Function(dynamic) m) {
+    final int a = _i(amount).abs();
+    if (a == 0) return <String>['-', ''];
+    return side == 'credit' ? <String>['', m(a)] : <String>[m(a), ''];
+  }
+
+  /// v124: rows of the book-format ledger. A statement that mixes accounts (tafsili statement, or a ledger with sub-accounts shown line by line)
+  /// keeps the account name in «شرح» so the reader still sees which account a line hit.
+  static List<List<String>> bookRows(Map<String, dynamic> rep, {String Function(dynamic) money = voucherMoney}) {
+    final Map<String, dynamic> o = Map<String, dynamic>.from(rep['opening'] as Map? ?? <String, dynamic>{});
+    final Map<String, dynamic> p = Map<String, dynamic>.from(rep['period'] as Map? ?? <String, dynamic>{});
+    final Map<String, dynamic> c = Map<String, dynamic>.from(rep['closing'] as Map? ?? <String, dynamic>{});
+    final Map<String, dynamic>? acc = rep['account'] is Map ? Map<String, dynamic>.from(rep['account'] as Map) : null;
+    final bool showAcc = rep['tafsili'] is Map || (acc != null && acc['is_leaf'] == false && rep['per_voucher'] != true);
+    final List<List<String>> rows = <List<String>>[
+      <String>['', 'مانده از قبل', '', '', '', ..._bal(o['amount'], o['side'], money)],
+    ];
+    for (final Map<String, dynamic> r in _list(rep['rows'])) {
+      final String d = '${(r['description'] ?? '') == '' ? (r['voucher_description'] ?? '') : r['description']}'.trim();
+      final String a = showAcc && r['per_voucher'] != true ? '${r['account_name'] ?? ''}'.trim() : '';
+      rows.add(<String>[
+        _jd(r['date']),
+        <String>[if (a.isNotEmpty) a, if (d.isNotEmpty) d].join(' · '),
+        r['number'] == null ? 'پیش‌نویس' : faNum(_i(r['number']), dec: 0),
+        _i(r['debit']) == 0 ? '' : money(r['debit']),
+        _i(r['credit']) == 0 ? '' : money(r['credit']),
+        ..._bal(r['balance'], r['side'], money),
+      ]);
+    }
+    rows.add(<String>['', 'جمع گردش دوره', '', money(p['debit']), money(p['credit']), '', '']);
+    rows.add(<String>['', 'مانده پایان دوره', '', '', '', ..._bal(c['amount'], c['side'], money)]);
+    return rows;
+  }
+
+  /// v124 — فهرست مانده حساب‌های تفصیلی زیر یک حساب معین (reports.trial level=tafsili, columns=2).
+  static List<String> get scheduleHeaders => <String>['کد', 'تفصیلی (طرف حساب)', 'مانده بدهکار (${Fmt.unitLabel()})', 'مانده بستانکار (${Fmt.unitLabel()})'];
+
+  static List<List<String>> scheduleRows(Map<String, dynamic> rep, {String Function(dynamic) money = voucherMoney}) {
+    final Map<String, dynamic> t = Map<String, dynamic>.from(rep['totals'] as Map? ?? <String, dynamic>{});
+    return <List<String>>[
+      for (final Map<String, dynamic> r in _list(rep['rows']))
+        <String>[
+          toFaDigits('${r['tafsili_code'] ?? ''}'),
+          r['tafsili_id'] == null ? 'بدون تفصیلی' : '${r['tafsili_name'] ?? ''}',
+          _i(r['close_debit']) == 0 ? '' : money(r['close_debit']),
+          _i(r['close_credit']) == 0 ? '' : money(r['close_credit']),
+        ],
+      <String>['', 'جمع', money(t['close_debit']), money(t['close_credit'])],
+    ];
+  }
+
+  /// v124: «نام حساب / شماره حساب» at the head of the page, as in the book's ledger form.
+  static List<List<String>> bookHead(Map<String, dynamic> rep) {
+    final Map<String, dynamic>? t = rep['tafsili'] is Map ? Map<String, dynamic>.from(rep['tafsili'] as Map) : null;
+    final Map<String, dynamic>? a = rep['account'] is Map ? Map<String, dynamic>.from(rep['account'] as Map) : null;
+    final Map<String, dynamic>? x = t ?? a;
+    if (x == null) return <List<String>>[];
+    return <List<String>>[
+      <String>['نام حساب', '${x['name'] ?? ''}'],
+      <String>['شماره حساب', toFaDigits('${x['code'] ?? ''}')],
+    ];
+  }
+
+  static List<String> journalHeadersIn(String unit) => <String>['سند', 'تاریخ', 'وضعیت', 'مبدأ', 'ردیف', 'حساب', 'تفصیلی', 'شرح', 'بدهکار ($unit)', 'بستانکار ($unit)'];
 
   static List<String> get journalHeaders => journalHeadersIn(Fmt.unitLabel());
 
@@ -111,6 +179,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
   String _status = 'posted';
   bool _perVoucher = true; // v124: دفتر کل به روش کتاب: هر سند یک ردیف (فقط برای حسابی که زیرحساب دارد)
   bool _preClose = false; // v124: بدون سند اختتامیه
+  bool _book = true; // v124: تحریر دفتر به روش کتاب (جدول با مانده بدهکار/بستانکار)؛ خاموش = نمای کارتی قبلی
   int? _fy;
   int? _accountId;
   int? _tafsiliId;
@@ -253,12 +322,15 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
     final Map<String, dynamic>? all = await _fetchAll();
     if (all == null || !mounted) return;
     final bool j = _mode == 'journal';
+    final bool b = !j && _book; // v124
     final File f = await PdfService.buildTableReport(
       title: _title,
       subtitle: _subtitle,
-      headers: j ? LedgerTables.journalHeaders : LedgerTables.lineHeaders,
-      rows: j ? LedgerTables.journalRows(all) : LedgerTables.lineRows(all),
+      kv: b ? LedgerTables.bookHead(all) : const <List<String>>[],
+      headers: j ? LedgerTables.journalHeaders : (b ? LedgerTables.bookHeaders : LedgerTables.lineHeaders),
+      rows: j ? LedgerTables.journalRows(all) : (b ? LedgerTables.bookRows(all) : LedgerTables.lineRows(all)),
       filePrefix: 'ledger',
+      pageNumbers: b,
     );
     if (!mounted) return;
     await PdfOutput.show(context, f);
@@ -268,9 +340,17 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
     final Map<String, dynamic>? all = await _fetchAll();
     if (all == null || !mounted) return;
     final bool j = _mode == 'journal';
+    final bool b = !j && _book; // v124
     final File f = await ExcelIo.exportTable(
-      columns: j ? LedgerTables.journalHeaders : LedgerTables.lineHeaders,
-      rows: j ? LedgerTables.journalRows(all) : LedgerTables.lineRows(all),
+      columns: j ? LedgerTables.journalHeaders : (b ? LedgerTables.bookHeaders : LedgerTables.lineHeaders),
+      rows: j
+          ? LedgerTables.journalRows(all)
+          : (b
+              ? <List<String>>[
+                  for (final List<String> h in LedgerTables.bookHead(all)) <String>[...h, ...List<String>.filled(LedgerTables.bookHeaders.length - h.length, '')],
+                  ...LedgerTables.bookRows(all),
+                ]
+              : LedgerTables.lineRows(all)),
       sheetName: _mode == 'journal' ? 'روزنامه' : 'دفتر',
       filePrefix: 'ledger',
     );
@@ -379,13 +459,17 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
               _load();
             },
           ),
-        SizedBox(width: 90, child: TextField(controller: _noFrom, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'از شماره سند'), onSubmitted: (_) => _load())),
-        SizedBox(width: 90, child: TextField(controller: _noTo, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'تا شماره سند'), onSubmitted: (_) => _load())),
+        SizedBox(
+            width: 90,
+            child: TextField(controller: _noFrom, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'از شماره سند'), onSubmitted: (_) => _load())),
+        SizedBox(
+            width: 90,
+            child: TextField(controller: _noTo, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'تا شماره سند'), onSubmitted: (_) => _load())),
         OutlinedButton.icon(
-            icon: const Icon(Icons.account_tree_outlined, size: 18),
-            label: Text(_accountId == null ? (_mode == 'journal' ? 'فیلتر حساب' : 'انتخاب حساب') : _accName(_accountId!)),
-            onPressed: _pickAccount,
-          ),
+          icon: const Icon(Icons.account_tree_outlined, size: 18),
+          label: Text(_accountId == null ? (_mode == 'journal' ? 'فیلتر حساب' : 'انتخاب حساب') : _accName(_accountId!)),
+          onPressed: _pickAccount,
+        ),
         if (_accountId != null && _mode != 'ledger')
           IconButton(
             tooltip: 'حذف فیلتر حساب',
@@ -429,8 +513,134 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
             _load();
           },
         ),
+        if (_mode != 'journal')
+          FilterChip(
+            label: const Text('نمای دفتر'),
+            tooltip: 'تحریر به روش کتاب: تاریخ، شرح، عطف، بدهکار، بستانکار، مانده بدهکار/بستانکار',
+            selected: _book,
+            onSelected: (bool v) => setState(() => _book = v),
+          ),
+        if (_isSubsidiaryAccount)
+          ActionChip(
+            avatar: const Icon(Icons.list_alt, size: 18),
+            label: const Text('فهرست مانده تفصیلی‌ها'),
+            tooltip: 'مانده هر طرف حساب این حساب معین و تطبیق جمع آن با مانده حساب',
+            onPressed: _loading ? null : _schedule,
+          ),
       ]),
     );
+  }
+
+  /// v124: a level-3 (معین) leaf account is picked in the ledger: its subsidiary-ledger schedule can be listed.
+  bool get _isSubsidiaryAccount => _mode == 'ledger' && _rep?['account'] is Map && (_rep!['account'] as Map)['is_leaf'] == true && _accountId != null;
+
+  Map<String, dynamic> _scheduleParams() => <String, dynamic>{
+        'level': 'tafsili',
+        'columns': 2,
+        'account_id': _accountId,
+        'status': _status,
+        'hide_zero': 1,
+        if (_fy != null) 'fiscal_year_id': _fy,
+        if (_from != null) 'from': _iso(_from!),
+        if (_to != null) 'to': _iso(_to!),
+        if (_preClose) 'pre_close': 1,
+      };
+
+  /// v124 — «فهرست مانده حساب‌های تفصیلی» (schedule of accounts receivable/payable in the book): the balance of every party under this
+  /// معین account at the end of the period, its total, and whether that total equals the account balance (a control account must agree).
+  Future<void> _schedule() async {
+    final Map<String, dynamic> acc = Map<String, dynamic>.from(_rep!['account'] as Map);
+    final Map<String, dynamic> closing = Map<String, dynamic>.from(_rep!['closing'] as Map? ?? <String, dynamic>{});
+    Map<String, dynamic> r;
+    try {
+      r = await StockApi.call('reports.trial', _scheduleParams());
+    } on StockApiException catch (e) {
+      if (mounted) snack(context, e.message);
+      return;
+    }
+    if (!mounted) return;
+    final List<List<String>> rows = LedgerTables.scheduleRows(r);
+    final int net = _i(r['totals'] is Map ? (r['totals'] as Map)['close_debit'] : 0) - _i(r['totals'] is Map ? (r['totals'] as Map)['close_credit'] : 0);
+    final int accNet = closing['side'] == 'credit' ? -_i(closing['amount']) : _i(closing['amount']);
+    final bool agrees = net == accNet;
+    final String title = 'فهرست مانده تفصیلی‌ها · ${acc['code']} ${acc['name']}';
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(title, style: const TextStyle(fontSize: 15)),
+          content: SizedBox(
+            width: 560,
+            child: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
+              Text(_subtitle, style: const TextStyle(fontSize: 11)),
+              const SizedBox(height: 6),
+              Flexible(
+                  child: _table(LedgerTables.scheduleHeaders, rows, onTap: (int i) {
+                final List<Map<String, dynamic>> src = _list(r['rows']);
+                if (i >= src.length || src[i]['tafsili_id'] == null) return;
+                Navigator.pop(ctx);
+                setState(() {
+                  _mode = 'tafsili';
+                  _tafsiliId = _i(src[i]['tafsili_id']);
+                  _rep = null;
+                  _rows = <Map<String, dynamic>>[];
+                });
+                _load();
+              })),
+              const SizedBox(height: 6),
+              Text(
+                agrees
+                    ? 'جمع فهرست با مانده حساب برابر است.'
+                    : 'جمع فهرست با مانده حساب (${_m(accNet.abs())} ${_side(accNet >= 0 ? 'debit' : 'credit')}) برابر نیست؛ بخشی بدون تفصیلی ثبت شده است.',
+                style: TextStyle(color: agrees ? Colors.green.shade800 : Colors.orange.shade900, fontSize: 12),
+              ),
+            ]),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () async {
+                final File f = await PdfService.buildTableReport(
+                    title: title, subtitle: _subtitle, headers: LedgerTables.scheduleHeaders, rows: rows, filePrefix: 'schedule', pageNumbers: true);
+                if (ctx.mounted) await PdfOutput.show(ctx, f);
+              },
+              child: const Text('PDF'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// v124: plain scrollable grid used by the book-format ledger and the schedule (last rows = totals, shown bold).
+  Widget _table(List<String> headers, List<List<String>> rows, {void Function(int i)? onTap, int boldTail = 1, int dataOffset = 0, bool vertical = true}) {
+    final Widget grid = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
+        columnSpacing: 14,
+        headingRowHeight: 38,
+        dataRowMinHeight: 30,
+        dataRowMaxHeight: 52,
+        showCheckboxColumn: false,
+        columns: <DataColumn>[for (final String h in headers) DataColumn(label: Text(h, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)))],
+        rows: <DataRow>[
+          for (int i = 0; i < rows.length; i++)
+            DataRow(
+              onSelectChanged: onTap == null || i < dataOffset || i >= rows.length - boldTail ? null : (_) => onTap(i - dataOffset),
+              cells: <DataCell>[
+                for (int k = 0; k < headers.length; k++)
+                  DataCell(ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: k == 1 ? 260 : 150),
+                    child: Text(k < rows[i].length ? rows[i][k] : '',
+                        style: TextStyle(fontSize: 12, fontWeight: i < dataOffset || i >= rows.length - boldTail ? FontWeight.bold : FontWeight.normal)),
+                  )),
+              ],
+            ),
+        ],
+      ),
+    );
+    return vertical ? SingleChildScrollView(child: grid) : grid; // inside the ledger ListView: horizontal scroll only (no unbounded viewport)
   }
 
   String _accName(int id) {
@@ -506,29 +716,55 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
             ],
           ),
         ),
-      for (final Map<String, dynamic> r in _rows)
-        Card(
-          child: ListTile(
-            dense: true,
-            onTap: () => _openVoucher(r['voucher_id']),
-            title: Text('${r['number'] == null ? 'پیش‌نویس' : 'سند ${faNum(_i(r['number']), dec: 0)}'} · ${_jd(r['date'])} · ${r['account_code']} ${r['account_name']}'),
-            subtitle: Text(<String>[
-              if (_i(r['lines']) > 1) '${toFaDigits('${r['lines']}')} ردیف', // v124: per-voucher row
-              if ('${r['tafsili_name'] ?? ''}'.isNotEmpty) '${r['tafsili_name']}',
-              if ('${r['description'] ?? ''}'.isNotEmpty) '${r['description']}' else '${r['voucher_description'] ?? ''}',
-              if (r['source_type'] != 'manual') 'مبدأ: ${voucherSourceFa(r['source_type'], row: r)}', // v107: Persian label, no raw code/id
-            ].where((String s) => s.trim().isNotEmpty).join(' · ')),
-            trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: <Widget>[
-              if (_i(r['debit']) != 0) Text('بد ${_m(r['debit'])}', style: const TextStyle(fontSize: 12)),
-              if (_i(r['credit']) != 0) Text('بس ${_m(r['credit'])}', style: const TextStyle(fontSize: 12)),
-              Text('${_m(_i(r['balance']).abs())} ${_side(r['side'])}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            ]),
+      if (_book) _bookTable(count),
+      if (!_book)
+        for (final Map<String, dynamic> r in _rows)
+          Card(
+            child: ListTile(
+              dense: true,
+              onTap: () => _openVoucher(r['voucher_id']),
+              title: Text('${r['number'] == null ? 'پیش‌نویس' : 'سند ${faNum(_i(r['number']), dec: 0)}'} · ${_jd(r['date'])} · ${r['account_code']} ${r['account_name']}'),
+              subtitle: Text(<String>[
+                if (_i(r['lines']) > 1) '${toFaDigits('${r['lines']}')} ردیف', // v124: per-voucher row
+                if ('${r['tafsili_name'] ?? ''}'.isNotEmpty) '${r['tafsili_name']}',
+                if ('${r['description'] ?? ''}'.isNotEmpty) '${r['description']}' else '${r['voucher_description'] ?? ''}',
+                if (r['source_type'] != 'manual') 'مبدأ: ${voucherSourceFa(r['source_type'], row: r)}', // v107: Persian label, no raw code/id
+              ].where((String s) => s.trim().isNotEmpty).join(' · ')),
+              trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: <Widget>[
+                if (_i(r['debit']) != 0) Text('بد ${_m(r['debit'])}', style: const TextStyle(fontSize: 12)),
+                if (_i(r['credit']) != 0) Text('بس ${_m(r['credit'])}', style: const TextStyle(fontSize: 12)),
+                Text('${_m(_i(r['balance']).abs())} ${_side(r['side'])}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              ]),
+            ),
           ),
-        ),
       if (_rows.length < count)
         Center(child: TextButton(onPressed: _loading ? null : () => _load(more: true), child: Text('بیشتر (${toFaDigits('${_rows.length}')} از ${toFaDigits('$count')})'))),
       if (_rows.isEmpty && !_loading) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('موردی یافت نشد'))),
     ]);
+  }
+
+  /// v124: the book-format ledger on screen. While pages are still to load, the period total / closing rows are left out (they would sit
+  /// under a partial list); a row opens its voucher.
+  Widget _bookTable(int count) {
+    final bool complete = _rows.length >= count;
+    final List<List<String>> all = LedgerTables.bookRows(<String, dynamic>{...?_rep, 'rows': _rows});
+    final List<List<String>> rows = complete ? all : all.sublist(0, all.length - 2);
+    final List<List<String>> head = LedgerTables.bookHead(_rep ?? <String, dynamic>{});
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          if (head.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Text(head.map((List<String> h) => '${h[0]}: ${h[1]}').join('     '), style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          _table(LedgerTables.bookHeaders, rows, dataOffset: 1, boldTail: complete ? 2 : 0, vertical: false, onTap: (int i) {
+            if (i < _rows.length) _openVoucher(_rows[i]['voucher_id']);
+          }),
+        ]),
+      ),
+    );
   }
 
   Widget _journalList() {
@@ -547,7 +783,8 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
         Card(
           child: ExpansionTile(
             title: Text('${h['number'] == null ? 'پیش‌نویس' : 'سند ${faNum(_i(h['number']), dec: 0)}'} · ${_jd(h['date'])}'),
-            subtitle: Text('${h['description'] ?? ''}  (${voucherStatusFa(h['status'])}${h['source_type'] == 'manual' ? '' : ' · ${voucherSourceFa(h['source_type'], row: h)}'})'), // v107
+            subtitle: Text(
+                '${h['description'] ?? ''}  (${voucherStatusFa(h['status'])}${h['source_type'] == 'manual' ? '' : ' · ${voucherSourceFa(h['source_type'], row: h)}'})'), // v107
             trailing: Text(_m(h['debit'])),
             children: <Widget>[
               for (final Map<String, dynamic> l in _list(h['lines']))

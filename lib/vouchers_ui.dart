@@ -10,7 +10,7 @@ import 'pdf_service.dart';
 import 'perms.dart';
 import 'utils.dart';
 import 'vouchers_links.dart';
-import 'warehouse_ui.dart' show StockApi;
+import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'widgets.dart';
 
 /// S16.T16.1b — vouchers (gold): list, editor (manual), detail (status/copy/delete/print). Online via StockApi.
@@ -107,6 +107,52 @@ class _VouchersScreenState extends State<VouchersScreen> {
     if (mounted) _load();
   }
 
+  /// v124 «مرتب‌سازی شمارهٔ اسناد به ترتیب تاریخ» (vouchers.renumber): first a dry run, then the user confirms. Final vouchers and the
+  /// locked period keep their numbers; the server renumbers only what comes after them, gaplessly.
+  Future<void> _renumber() async {
+    Map<String, dynamic> fy;
+    try {
+      final List<Map<String, dynamic>> ys = _listOf((await StockApi.call('fiscal_years.list'))['items']);
+      fy = ys.firstWhere((Map<String, dynamic> y) => y['is_current'] == true, orElse: () => ys.isEmpty ? <String, dynamic>{} : ys.first);
+      if (fy.isEmpty) throw StockApiException('سال مالی یافت نشد');
+      final Map<String, dynamic> dry = await StockApi.call('vouchers.renumber', <String, dynamic>{'fiscal_year_id': fy['id'], 'dry': 1});
+      if (!mounted) return;
+      final int n = _asInt(dry['changed']);
+      if (n == 0) {
+        snack(context, 'شمارهٔ اسناد سال ${fy['name'] ?? ''} به ترتیب تاریخ است؛ تغییری لازم نیست.');
+        return;
+      }
+      final int fixed = _asInt(dry['fixed_through']);
+      final int late = _asInt(dry['out_of_order_after']);
+      final bool? ok = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext c) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('مرتب‌سازی شمارهٔ اسناد'),
+            content: Text(<String>[
+              'شمارهٔ ${faNum(n, dec: 0)} سند در سال ${fy['name'] ?? ''} به ترتیب تاریخ عوض می‌شود.',
+              if (fixed > 0) 'اسناد قطعی و دورهٔ قفل‌شده (تا شمارهٔ ${faNum(fixed, dec: 0)}) دست نمی‌خورند.',
+              if (late > 0) '${faNum(late, dec: 0)} سند تاریخش پیش از آخرین سند قطعی است و همچنان بعد از آن شماره می‌گیرد.',
+              'شماره‌های چاپ‌شده یا اعلام‌شدهٔ این اسناد دیگر معتبر نیستند.',
+            ].join('\n')),
+            actions: <Widget>[
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('مرتب‌سازی')),
+            ],
+          ),
+        ),
+      );
+      if (ok != true) return;
+      final Map<String, dynamic> r = await StockApi.call('vouchers.renumber', <String, dynamic>{'fiscal_year_id': fy['id']});
+      if (!mounted) return;
+      snack(context, 'شمارهٔ ${faNum(_asInt(r['changed']), dec: 0)} سند مرتب شد.');
+      _load();
+    } on StockApiException catch (e) {
+      if (mounted) snack(context, e.message);
+    }
+  }
+
   Future<void> _new() async {
     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const VoucherEditorScreen()));
     if (mounted) _load();
@@ -118,7 +164,10 @@ class _VouchersScreenState extends State<VouchersScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('اسناد حسابداری')),
+        appBar: AppBar(title: const Text('اسناد حسابداری'), actions: <Widget>[
+          if (StaffPerms.I.can('accounting.post')) // v124
+            IconButton(tooltip: 'مرتب‌سازی شمارهٔ اسناد به ترتیب تاریخ', onPressed: _loading ? null : _renumber, icon: const Icon(Icons.format_list_numbered)),
+        ]),
         floatingActionButton: canEdit ? FloatingActionButton(onPressed: _new, child: const Icon(Icons.add)) : null,
         body: Column(children: <Widget>[
           Padding(

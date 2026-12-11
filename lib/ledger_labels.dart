@@ -60,6 +60,8 @@ const Map<String, String> kVoucherSourceFa = <String, String>{
   'fy_open': 'افتتاحیه',
   'fy_close': 'اختتامیه',
   'upg_open': 'مانده‌های اول دوره',
+  'workshop': 'کارگاه', // v124
+  'reversal': 'سند معکوس (اصلاحی)', // v124: cancels a final voucher whose source document changed
 };
 
 /// Persian label of a voucher's source type. [row] may carry the server's `source_fa` (v107+); unknown codes → «خودکار».
