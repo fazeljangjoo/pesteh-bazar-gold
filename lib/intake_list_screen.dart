@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'package:flutter/services.dart';
 
 import 'db.dart';
@@ -119,6 +120,7 @@ class _IntakeListScreenState extends State<IntakeListScreen> {
           title: const Text('پذیرش‌های اتاق انس'),
           actions: [
             IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _refresh),
+            const GuideButton('intake'),
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(

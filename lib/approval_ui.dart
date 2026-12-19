@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'fmt.dart' show Fmt, MoneyField;
@@ -73,7 +74,7 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تأیید دوم اسناد')),
+      appBar: AppBar(title: const Text('تأیید دوم اسناد'), actions: const <Widget>[GuideButton('approvals')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(12), children: <Widget>[

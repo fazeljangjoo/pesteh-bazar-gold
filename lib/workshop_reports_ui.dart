@@ -11,6 +11,7 @@ import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'widgets.dart' show JalaliDateField;
 import 'workshop_calc.dart';
 import 'workshop_ui.dart' show wsCanCost;
+import 'guide.dart'; // v127: راهنما
 
 /// v81 — گزارش‌های چاپی کارگاه داخلی (فایل مشترک اندروید و ویندوز).
 ///   [CrackLineReportScreen]  گزارش خطوط شکست: گرم پرتی واقعی هر خط/عملیات در برابر گرم پرتی اعلامی خط (workshop.crack_report).
@@ -123,6 +124,7 @@ class _CrackLineReportScreenState extends State<CrackLineReportScreen> {
         actions: <Widget>[
           IconButton(tooltip: 'چاپ / PDF', icon: const Icon(Icons.print_outlined), onPressed: _loading || (_items.isEmpty && _lines.isEmpty) ? null : _print),
           IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load),
+          const GuideButton('workshop_reports'), // v127: راهنما
         ],
       ),
       body: ListView(

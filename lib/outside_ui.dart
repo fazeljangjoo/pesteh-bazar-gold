@@ -10,6 +10,7 @@ import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'workshop_calc.dart';
 import 'workshop_ui.dart' show wsParseNum;
+import 'guide.dart'; // v127: راهنما
 
 /// مرحلهٔ ۴ کارگاه — کارگاه بیرونی با قبض (جهت `paid` فراوری) + «فایل خام شکست کارگاه‌ها».
 /// سرور: processing.create/receive/receipt_save (فیلدهای قبض) و workshop.outside_raw (api/workshop_outside.php).
@@ -375,6 +376,7 @@ class _OutsideRawScreenState extends State<OutsideRawScreen> {
         actions: <Widget>[
           IconButton(tooltip: 'چاپ / PDF', icon: const Icon(Icons.print_outlined), onPressed: _items.isEmpty ? null : () => _print(heads)),
           IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load),
+          const GuideButton('outside'), // v127: راهنما
         ],
       ),
       body: ListView(

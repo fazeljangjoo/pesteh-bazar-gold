@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart' show Database;
 
 import 'code_kind.dart';
 import 'db.dart' show AppDb;
+import 'guide.dart'; // v127: راهنما
 import 'returns_ui.dart' show ReturnsHelp;
 import 'lot_chain_calc.dart';
 import 'pdf_output.dart' show PdfOutput; // v83: چاپ ردیابی
@@ -344,6 +345,7 @@ class _LotChainScreenState extends State<LotChainScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('مسیر پسته'), actions: <Widget>[
           IconButton(tooltip: 'چاپ / PDF ردیابی', icon: const Icon(Icons.print_outlined), onPressed: t == null ? null : _print),
+          const GuideButton('lot_chain'), // v127: راهنما
         ]),
         body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
           TextField(

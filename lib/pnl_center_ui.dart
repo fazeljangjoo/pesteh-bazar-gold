@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'crack_profit_ui.dart' show CrackProfitScreen, cpCanProfit;
 import 'excel_io.dart';
@@ -519,6 +520,7 @@ class _PnlCenterScreenState extends State<PnlCenterScreen> with SingleTickerProv
                 const PopupMenuItem<String>(value: 'old', child: Text('نمای سادهٔ قبلی صورت‌ها')),
               ],
             ),
+            const GuideButton('pnl_center'),
           ],
           bottom: TabBar(controller: _tc, isScrollable: true, tabAlignment: TabAlignment.start, tabs: <Widget>[
             for (int i = 0; i < _tabs.length; i++)

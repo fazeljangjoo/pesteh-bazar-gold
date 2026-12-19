@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'guide.dart';
 import 'perms.dart';
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
@@ -94,7 +95,7 @@ class _PeriodLockScreenState extends State<PeriodLockScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('قفل دوره ماهانه')),
+        appBar: AppBar(title: const Text('قفل دوره ماهانه'), actions: const <Widget>[GuideButton('period_lock')]),
         body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.red))),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 import 'form_layout.dart' show kWideForm;
 
@@ -167,6 +168,7 @@ class _VouchersScreenState extends State<VouchersScreen> {
         appBar: AppBar(title: const Text('اسناد حسابداری'), actions: <Widget>[
           if (StaffPerms.I.can('accounting.post')) // v124
             IconButton(tooltip: 'مرتب‌سازی شمارهٔ اسناد به ترتیب تاریخ', onPressed: _loading ? null : _renumber, icon: const Icon(Icons.format_list_numbered)),
+          const GuideButton('vouchers'),
         ]),
         floatingActionButton: canEdit ? FloatingActionButton(onPressed: _new, child: const Icon(Icons.add)) : null,
         body: Column(children: <Widget>[
@@ -416,7 +418,7 @@ class _VoucherEditorScreenState extends State<VoucherEditorScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: Text(_id > 0 ? 'ویرایش سند' : 'سند جدید')),
+        appBar: AppBar(title: Text(_id > 0 ? 'ویرایش سند' : 'سند جدید'), actions: const <Widget>[GuideButton('vouchers')]),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _voucherWide(context, ListView(padding: const EdgeInsets.all(12), children: <Widget>[
@@ -595,6 +597,7 @@ class _VoucherDetailScreenState extends State<VoucherDetailScreen> {
       child: Scaffold(
         appBar: AppBar(title: Text(v == null ? 'سند' : (v['number'] == null ? 'سند (پیش‌نویس)' : 'سند ${faNum(_asInt(v['number']), dec: 0)}')), actions: <Widget>[
           IconButton(icon: const Icon(Icons.print_outlined), onPressed: d == null ? null : _print),
+          const GuideButton('vouchers'),
         ]),
         body: _err != null
             ? Center(child: Text(_err!))

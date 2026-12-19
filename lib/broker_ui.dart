@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'broker_cost_calc.dart' show brokerCalc;
 import 'db.dart';
@@ -445,6 +446,7 @@ class _BrokerScreenState extends State<BrokerScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('دلال‌ها و کمیسیون'), actions: <Widget>[
           IconButton(tooltip: 'PDF', onPressed: _rep == null ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
+          const GuideButton('brokers'),
         ]),
         floatingActionButton: FloatingActionButton.extended(onPressed: _addRule, icon: const Icon(Icons.rule), label: const Text('قانون کمیسیون')),
         body: _loading

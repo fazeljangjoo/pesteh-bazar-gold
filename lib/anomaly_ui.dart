@@ -8,6 +8,7 @@ import 'perms.dart' show StaffPerms;
 import 'tech_features.dart';
 import 'utils.dart' show jalaliDate;
 import 'warehouse_ui.dart' show StockApi, StockApiException;
+import 'guide.dart'; // v127: راهنما
 
 Color anLevelColor(BuildContext context, String level) {
   switch (level) {
@@ -266,7 +267,7 @@ class _AnomalyListScreenState extends State<AnomalyListScreen> {
   Widget build(BuildContext context) {
     final bool canDismiss = StaffPerms.I.can('workshop.manage');
     return Scaffold(
-      appBar: AppBar(title: const Text('هشدارهای بازده'), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'به‌روزرسانی')]),
+      appBar: AppBar(title: const Text('هشدارهای بازده'), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'به‌روزرسانی'), const GuideButton('anomaly')]),
       body: Column(children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' show FileSaveLocation, XTypeGroup, getSaveLocation;
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart' as sp;
@@ -237,6 +238,7 @@ class _MkPfTemplateScreenState extends State<MkPfTemplateScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('قالب پیش‌فاکتور'), actions: <Widget>[
           IconButton(tooltip: 'پیش‌نمایش PDF', icon: const Icon(Icons.visibility_outlined), onPressed: () => _exportPdf(context, _sampleDoc())),
+          const GuideButton('mk_proforma'),
         ]),
         body: _pfWide(ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: <Widget>[
           const Card(
@@ -402,6 +404,7 @@ class _MkProformaFormScreenState extends State<MkProformaFormScreen> {
                 if (context.mounted) await _exportWord(context, x);
               }),
         ],
+        const GuideButton('mk_proforma'),
       ]),
       body: d == null
           ? const Center(child: CircularProgressIndicator())

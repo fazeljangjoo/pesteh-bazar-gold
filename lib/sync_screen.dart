@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'dart:convert';
 
@@ -108,7 +109,7 @@ class _SyncScreenState extends State<SyncScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('همگام‌سازی و بازیابی')),
+      appBar: AppBar(title: const Text('همگام‌سازی و بازیابی'), actions: const <Widget>[GuideButton('sync')]),
       body: ValueListenableBuilder<SyncInfo>(
         valueListenable: SyncService.I.info,
         builder: (context, info, _) => ListView(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'backup_drill_ui.dart' show BackupDrillDueBanner;
 import 'fmt.dart' show Fmt;
@@ -128,6 +129,7 @@ class _ReminderCenterScreenState extends State<ReminderCenterScreen> {
         appBar: AppBar(title: const Text('مرکز یادآوری'), actions: <Widget>[
           IconButton(tooltip: 'به‌روزرسانی یادآوری‌های دستگاه', icon: const Icon(Icons.notifications_active_outlined), onPressed: _syncNotifications),
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+          const GuideButton('reminders'),
         ]),
         body: Column(children: <Widget>[
           if (_loading) const LinearProgressIndicator(),

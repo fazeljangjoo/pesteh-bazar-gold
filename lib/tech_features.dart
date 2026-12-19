@@ -1,6 +1,7 @@
 // «قابلیت‌های فناورانه» (پروندهٔ دانش‌بنیان) — پرچم‌های هر شرکت (features.*) و صفحهٔ روشن/خاموش کردن آن‌ها.
 // منبع حقیقت = سرور (backend/api/tech_features.php، app_settings k='features.<key>'). آینهٔ محلی در SharedPreferences برای نمایش آفلاین.
 // همهٔ پرچم‌ها پیش‌فرض خاموش‌اند؛ با پرچم خاموش هیچ ویجت/درخواست جدیدی در صفحه‌های موجود فعال نمی‌شود.
+import 'guide.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -137,7 +138,7 @@ class _TechSettingsScreenState extends State<TechSettingsScreen> {
   Widget build(BuildContext context) {
     final bool can = StaffPerms.I.can('settings.manage');
     return Scaffold(
-      appBar: AppBar(title: const Text('قابلیت‌های هوشمند')),
+      appBar: AppBar(title: const Text('قابلیت‌های هوشمند'), actions: const <Widget>[GuideButton('tech_settings')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(12), children: <Widget>[

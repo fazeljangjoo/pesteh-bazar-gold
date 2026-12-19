@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'db.dart';
+import 'guide.dart'; // v127: راهنما
 import 'perms.dart';
 import 'widgets.dart' show confirm;
 
@@ -107,7 +108,7 @@ class _CatalogManageScreenState extends State<CatalogManageScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('دسته‌ها و انواع پسته')),
+      appBar: AppBar(title: const Text('دسته‌ها و انواع پسته'), actions: const <Widget>[GuideButton('catalog')]),
       floatingActionButton: _can ? FloatingActionButton.extended(onPressed: _addCat, icon: const Icon(Icons.add), label: const Text('دستهٔ تازه')) : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())

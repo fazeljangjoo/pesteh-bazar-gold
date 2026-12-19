@@ -1,5 +1,6 @@
 import 'edit_guard_ui.dart'; // فاز ۳
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'db.dart';
 import 'live_query.dart';
@@ -166,6 +167,7 @@ class _PartiesScreenState extends State<PartiesScreen> {
                   icon: const Icon(Icons.hourglass_bottom),
                   onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PartyAgingScreen())),
                 ),
+                const GuideButton('parties'),
               ],
               bottom: const TabBar(tabs: <Widget>[
                 Tab(icon: Icon(Icons.people_alt_outlined), text: 'طرف‌حساب‌ها'),
@@ -520,6 +522,7 @@ class PartyDetailScreen extends StatelessWidget {
                     onPressed: () => Navigator.push(
                         context, MaterialPageRoute<bool>(builder: (_) => PartyMasterScreen(partyName: partyKeyValue))),
                   ),
+                const GuideButton('parties'),
               ],
             ),
             body: a == null

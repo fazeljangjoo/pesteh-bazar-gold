@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'doc_schedule.dart';
 import 'entity_store.dart';
@@ -228,8 +229,8 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
   @override
   Widget build(BuildContext context) {
     final String title = 'سررسید ${_isPurchase ? 'خرید' : 'فروش'} #${widget.docId}';
-    if (_loading) return Scaffold(appBar: AppBar(title: Text(title)), body: const Center(child: CircularProgressIndicator()));
-    if (_error != null) return Scaffold(appBar: AppBar(title: Text(title)), body: Center(child: Text(_error!)));
+    if (_loading) return Scaffold(appBar: AppBar(title: Text(title), actions: const <Widget>[GuideButton('doc_schedule')]), body: const Center(child: CircularProgressIndicator()));
+    if (_error != null) return Scaffold(appBar: AppBar(title: Text(title), actions: const <Widget>[GuideButton('doc_schedule')]), body: Center(child: Text(_error!)));
     final (List<SchedItemState> items, List<SchedPiece> over) = _view;
     final int sched4 = _items.fold<int>(0, (int s, SchedItem i) => s + stlQ4(i.amount));
     final int open4 = items.fold<int>(0, (int s, SchedItemState i) => s + i.open4);
@@ -237,6 +238,7 @@ class _DocScheduleScreenState extends State<DocScheduleScreen> {
       appBar: AppBar(title: Text(title), actions: <Widget>[
         IconButton(tooltip: 'چاپ PDF', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: () => _export(false)),
         IconButton(tooltip: 'Excel', icon: const Icon(Icons.table_view_outlined), onPressed: () => _export(true)),
+        const GuideButton('doc_schedule'),
       ]),
       floatingActionButton: _canEdit && (_kind == 'staged' || _items.isEmpty)
           ? FloatingActionButton.extended(onPressed: () => _editItem(), icon: const Icon(Icons.add), label: const Text('سررسید'))

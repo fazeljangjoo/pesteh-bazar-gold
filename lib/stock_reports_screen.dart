@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'charts.dart';
 import 'db.dart';
 import 'excel_io.dart';
+import 'guide.dart'; // v127: راهنما
 import 'lot_print.dart' show lotWho;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
@@ -620,6 +621,7 @@ class _StockReportsScreenState extends State<StockReportsScreen> {
           IconButton(tooltip: 'خروجی PDF', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: ready ? _exportPdf : null),
           IconButton(tooltip: 'خروجی اکسل', icon: const Icon(Icons.table_view_outlined), onPressed: ready ? _exportExcel : null),
           IconButton(tooltip: 'بروزرسانی', icon: const Icon(Icons.refresh), onPressed: _loading ? null : () => _reload()),
+          const GuideButton('stock_reports'), // v127: راهنما
         ],
       ),
       body: NestedScrollView(

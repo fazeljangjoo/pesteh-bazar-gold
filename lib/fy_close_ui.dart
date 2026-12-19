@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'fx_reval_ui.dart' show FxRevalPerms, FxRevalScreen; // FXREVAL step 13
+import 'guide.dart';
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
 import 'widgets.dart';
@@ -151,7 +152,7 @@ class _FyCloseScreenState extends State<FyCloseScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('پایان سال مالی', style: TextStyle(fontSize: 16)), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+        appBar: AppBar(title: const Text('پایان سال مالی', style: TextStyle(fontSize: 16)), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh)), const GuideButton('fy_close')]),
         body: Column(children: <Widget>[
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, style: const TextStyle(color: Colors.red))),

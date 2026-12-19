@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'access_catalog.dart';
@@ -363,7 +364,7 @@ class _AccessHomeScreenState extends State<AccessHomeScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('کارمندان، نقش‌ها و دسترسی‌ها'),
-          actions: <Widget>[IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load)],
+          actions: <Widget>[IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load), const GuideButton('access')],
           bottom: const TabBar(tabs: <Widget>[Tab(text: 'کارمندان'), Tab(text: 'نقش‌ها')]),
         ),
         body: _loading && d == null
@@ -514,6 +515,7 @@ class _RoleAccessScreenState extends State<RoleAccessScreen> {
         title: Text(widget.role == null ? 'نقش تازه' : 'نقش «${widget.role!.name}»'),
         actions: <Widget>[
           if (widget.role != null && !widget.role!.system) IconButton(tooltip: 'حذف نقش', icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : _delete),
+          const GuideButton('access'),
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(14), children: <Widget>[
@@ -682,7 +684,7 @@ class _StaffAccessScreenState extends State<StaffAccessScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_s == null ? 'کارمند تازه' : '${_s['name']}'),
-        actions: <Widget>[if (_s != null) IconButton(tooltip: 'حذف کارمند', icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : _delete)],
+        actions: <Widget>[if (_s != null) IconButton(tooltip: 'حذف کارمند', icon: const Icon(Icons.delete_outline), onPressed: _busy ? null : _delete), const GuideButton('access')],
       ),
       body: ListView(padding: const EdgeInsets.all(14), children: <Widget>[
         Row(children: <Widget>[

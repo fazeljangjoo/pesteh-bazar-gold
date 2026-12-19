@@ -8,6 +8,7 @@
 import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'db.dart';
 import 'pdf_output.dart'; // v122
@@ -59,7 +60,7 @@ class LotCartexFocusScreen extends StatelessWidget {
   final String? date;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text('کارتکس — کوت ${code.isNotEmpty ? code : '#$lotId'}')),
+        appBar: AppBar(title: Text('کارتکس — کوت ${code.isNotEmpty ? code : '#$lotId'}'), actions: const <Widget>[GuideButton('cartex')]),
         body: LotCartexView(focusLotId: lotId, focusDate: date),
       );
 }

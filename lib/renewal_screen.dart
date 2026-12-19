@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -490,7 +491,7 @@ class _RenewalScreenState extends State<RenewalScreen> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تمدید اشتراک')),
+      appBar: AppBar(title: const Text('تمدید اشتراک'), actions: const <Widget>[GuideButton('renewal')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : (_loadErr != null ? _errorView() : _content(context)),

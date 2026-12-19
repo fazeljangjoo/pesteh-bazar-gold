@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'code_kind.dart' show CodeChip;
 import 'db.dart' show AppDb;
@@ -268,6 +269,7 @@ class _SalePassportScreenState extends State<SalePassportScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('شناسنامهٔ پسته'), actions: <Widget>[
           IconButton(tooltip: 'چاپ / PDF شناسنامه', icon: const Icon(Icons.print_outlined), onPressed: lots == null || lots.isEmpty ? null : _print),
+          const GuideButton('lot_passport'),
         ]),
         body: Center(
           child: ConstrainedBox(

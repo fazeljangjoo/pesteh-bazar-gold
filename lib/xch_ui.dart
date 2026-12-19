@@ -3,6 +3,7 @@ import 'dart:io';
 // v91 p5 — صراف: فهرست صرافان (مانده به تفکیک ارز، نرخ میانگین دفتری، سود/زیان تحقق‌یافته)، ریز حرکت‌ها، و فرم ثبت حرکت.
 // داده: موجودیت `xch_moves` (EntityStore ⇒ ذخیرهٔ محلی + صف همگام‌سازی). محاسبه: xch_calc.dart (همان الگوریتم سرور).
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'db.dart';
 import 'entity_store.dart';
@@ -47,7 +48,7 @@ class ExchangersScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('صرافان')),
+      appBar: AppBar(title: const Text('صرافان'), actions: const <Widget>[GuideButton('exchangers')]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showXchMoveSheet(context),
         icon: const Icon(Icons.currency_exchange),
@@ -191,6 +192,7 @@ class ExchangerDetailScreen extends StatelessWidget {
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PaymentBatchesScreen(exchanger: exchanger)))),
         IconButton(tooltip: 'راهنمای فهرست پرداخت صراف', icon: const Icon(Icons.help_outline), onPressed: () => openPaymentBatchHelp(context)), // v113
         IconButton(tooltip: 'چاپ صورت‌حساب صراف', icon: const Icon(Icons.print_outlined), onPressed: () => printExchangerStatement(context, exchanger)), // v96
+        const GuideButton('exchangers'),
       ]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showXchMoveSheet(context, exchanger: exchanger),

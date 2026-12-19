@@ -509,6 +509,7 @@ class _WorkshopFormScreenState extends State<WorkshopFormScreen> {
     );
 
     return FormPage(
+      guideId: 'workshop', // v127: راهنما
       title: 'عملیات کارگاه داخلی',
       actions: <Widget>[submit],
       children: <Widget>[

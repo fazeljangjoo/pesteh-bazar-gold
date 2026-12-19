@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 
 import 'blend_opt_calc.dart';
+import 'guide.dart'; // v127: راهنما
 import 'mix_form.dart' show MixForm;
 import 'perms.dart' show StaffPerms;
 import 'utils.dart' show faNum, jalaliDate;
@@ -305,7 +306,7 @@ class _BlendOptimizerScreenState extends State<BlendOptimizerScreen> {
     final bool canQuality = StaffPerms.I.can('purchases.create');
     final List<Map<String, dynamic>> shown = _filtered;
     return Scaffold(
-      appBar: AppBar(title: const Text('بهینه‌ساز کوت‌ریزی'), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'به‌روزرسانی')]),
+      appBar: AppBar(title: const Text('بهینه‌ساز کوت‌ریزی'), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: 'به‌روزرسانی'), const GuideButton('blend_optimizer')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

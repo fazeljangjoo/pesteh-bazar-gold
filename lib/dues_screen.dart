@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 
 import 'dart:io';
@@ -144,6 +145,7 @@ class _DuesScreenState extends State<DuesScreen> {
               MaterialPageRoute<void>(
                   builder: (_) => const PaymentBatchesScreen())),
         ),
+        const GuideButton('dues'),
       ]),
       body: LiveQuery<List<DueItem>>(
         load: _loadAll,

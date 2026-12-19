@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'db.dart';
 import 'broker_cost_calc.dart' show BrokerCost; // v123
 import 'fmt.dart' show Fmt, MoneyField;
+import 'guide.dart'; // v127: راهنما
 import 'mix_form.dart' show MixForm;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
@@ -704,7 +705,7 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
     final String title = _info == null ? widget.title : '$noun ${_open ? 'در جریان' : '(ویرایش کامل)'} — ${_info!['type_name'] ?? widget.title}';
     if (_info == null) {
       return Scaffold(
-        appBar: AppBar(title: Text(title)),
+        appBar: AppBar(title: Text(title), actions: const <Widget>[GuideButton('mix')]),
         body: Center(
           child: _err == null
               ? const CircularProgressIndicator()
@@ -721,6 +722,7 @@ class _MixProcessScreenState extends State<MixProcessScreen> with EditGuard<MixP
     return Scaffold(
       appBar: AppBar(title: Text(title), actions: <Widget>[
         IconButton(tooltip: 'چاپ لات‌های ورودی (برای انبار)', icon: const Icon(Icons.print_outlined), onPressed: _printInputs), // v120
+        GuideButton(_kind == 'sep' ? 'separation' : 'mix'), // v127: راهنما
       ]),
       body: Form(
         key: _form,

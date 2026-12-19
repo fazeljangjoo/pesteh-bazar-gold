@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'utils.dart';
 import 'widgets.dart' show pickDate;
@@ -134,6 +135,7 @@ class _DailyReconScreenState extends State<DailyReconScreen> {
         appBar: AppBar(title: const Text('داشبورد تطبیق روزانه'), actions: <Widget>[
           IconButton(icon: const Icon(Icons.event), tooltip: 'تاریخ', onPressed: _pickDate),
           IconButton(icon: const Icon(Icons.refresh), tooltip: 'بازخوانی', onPressed: _load),
+          const GuideButton('daily_recon'),
         ]),
         body: RefreshIndicator(
           onRefresh: _load,

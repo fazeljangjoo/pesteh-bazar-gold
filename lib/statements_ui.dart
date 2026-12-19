@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 
 import 'edition.dart';
@@ -212,6 +213,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
             IconButton(tooltip: 'خروجی PDF', onPressed: _rep == null || _loading ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
             IconButton(tooltip: 'خروجی اکسل', onPressed: _rep == null || _loading ? null : _excel, icon: const Icon(Icons.table_chart_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('statements'),
           ],
         ),
         body: Column(children: <Widget>[

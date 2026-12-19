@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 
 import 'cheque_ui.dart' show kChequeLabels;
@@ -203,6 +204,7 @@ class _ChequeReportScreenState extends State<ChequeReportScreen> {
           actions: <Widget>[
             IconButton(tooltip: 'خروجی PDF', onPressed: d == null || _loading ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('cheques'),
           ],
         ),
         body: Column(children: <Widget>[

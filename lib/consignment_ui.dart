@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 import 'form_layout.dart';
 import 'vouchers_links.dart';
@@ -410,6 +411,7 @@ class _ConsignmentsScreenState extends State<ConsignmentsScreen> {
               onPressed: () => _open(const ConsignmentStatementScreen()),
             ),
           IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load),
+          const GuideButton('consignment'), // v127: راهنما
         ],
       ),
       floatingActionButton: _can('consignments.create')
@@ -773,6 +775,7 @@ class _ConsignmentFormScreenState extends State<ConsignmentFormScreen> {
     ]);
 
     return FormPage(
+      guideId: 'consignment', // v127: راهنما
       title: title,
       actions: <Widget>[
         FilledButton.icon(
@@ -1103,6 +1106,7 @@ class _ConsignmentDetailScreenState extends State<ConsignmentDetailScreen> {
             if (_d.isNotEmpty && canManage) IconButton(tooltip: 'ویرایش', icon: const Icon(Icons.edit_outlined), onPressed: _edit),
             if (_d['deletable'] == true && canManage)
               IconButton(tooltip: 'حذف', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+            const GuideButton('consignment'), // v127: راهنما
           ],
         ),
         body: _loading && _d.isEmpty
@@ -1265,7 +1269,7 @@ class _ConsignmentStatementScreenState extends State<ConsignmentStatementScreen>
         ? null
         : (_res!['totals'] is Map ? Map<String, dynamic>.from(_res!['totals'] as Map) : Map<String, dynamic>.from(_res!));
     return Scaffold(
-      appBar: AppBar(title: const Text('صورت‌حساب امانی')),
+      appBar: AppBar(title: const Text('صورت‌حساب امانی'), actions: const <Widget>[GuideButton('consignment')]),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: <Widget>[

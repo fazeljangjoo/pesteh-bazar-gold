@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'entity_store.dart' show EntityStore;
+import 'guide.dart'; // v127: راهنما
 import 'scan_entry.dart';
 import 'stock_count_local.dart';
 import 'utils.dart';
@@ -74,7 +75,7 @@ class _StockCountListScreenState extends State<StockCountListScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('انبارگردانی', style: TextStyle(fontSize: 16)), actions: <Widget>[IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh))]),
+        appBar: AppBar(title: const Text('انبارگردانی', style: TextStyle(fontSize: 16)), actions: <Widget>[IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)), const GuideButton('stock_count')]),
         floatingActionButton: FloatingActionButton.extended(onPressed: () => _open(null), icon: const Icon(Icons.add), label: const Text('انبارگردانی جدید')),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -449,6 +450,7 @@ class _StockCountEditScreenState extends State<StockCountEditScreen> {
             if (!_ro && _id != null) IconButton(tooltip: 'ارسال برای تأیید', onPressed: _busy || _loading ? null : () => _setState('stock_count.submit', 'برای تأیید ارسال شد'), icon: const Icon(Icons.send_outlined)),
             if (_submitted) IconButton(tooltip: 'بازگشایی', onPressed: _busy || _loading ? null : () => _setState('stock_count.reopen', 'به پیش‌نویس بازگشت'), icon: const Icon(Icons.lock_open_outlined)),
             if (!_approved) IconButton(tooltip: 'تأیید نهایی (آنلاین)', onPressed: _busy || _loading ? null : _approve, icon: const Icon(Icons.done_all)),
+            const GuideButton('stock_count'), // v127: راهنما
           ],
         ),
         body: _loading

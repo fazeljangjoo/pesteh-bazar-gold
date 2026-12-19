@@ -19,6 +19,7 @@ import 'workshop_ui.dart' show wsParseNum;
 import 'ws_shifts_ui.dart' show WsShiftsCard, wsShiftReportRows; // v86
 import 'pdf_output.dart' show PdfOutput; // v86
 import 'pdf_service.dart' show PdfService;
+import 'guide.dart'; // v127: راهنما
 
 /// v82 — برون‌سپاری و فراوری امانی با همان سه نوع عملیات کارگاه داخلی (شکست / تولید / آبخندان). فایل مشترک اندروید و ویندوز.
 ///   [ProcOrderFormScreen]  ثبت/ویرایش سفارش:
@@ -915,7 +916,7 @@ class _ProcOrderFormScreenState extends State<ProcOrderFormScreen> {
     const SizedBox gap = SizedBox(height: 10);
     final double? sg = _sentGram;
     return Scaffold(
-      appBar: AppBar(title: Text('${_isEdit ? 'ویرایش ' : ''}${_paid ? 'برون‌سپاری فراوری' : 'فراوری امانی'}${_op == null ? '' : ' — ${kWsOpLabels[_op]}'}')),
+      appBar: AppBar(title: Text('${_isEdit ? 'ویرایش ' : ''}${_paid ? 'برون‌سپاری فراوری' : 'فراوری امانی'}${_op == null ? '' : ' — ${kWsOpLabels[_op]}'}'), actions: const <Widget>[GuideButton('processing_flow')]),
       body: LayoutBuilder(builder: (BuildContext context, BoxConstraints c) {
         final bool row = c.maxWidth >= 600;
         final List<Widget> head = <Widget>[
@@ -1136,7 +1137,7 @@ class _ProcReceiveScreenState extends State<ProcReceiveScreen> {
   Widget build(BuildContext context) {
     final Map<String, dynamic> preview = <String, dynamic>{..._o, 'outputs': _outs};
     return Scaffold(
-      appBar: AppBar(title: Text('دریافت خروجی — ${kWsOpLabels[_op] ?? ''}')),
+      appBar: AppBar(title: Text('دریافت خروجی — ${kWsOpLabels[_op] ?? ''}'), actions: const <Widget>[GuideButton('processing_flow')]),
       body: ListView(padding: const EdgeInsets.all(14), children: <Widget>[
         Text('${_rec ? 'مشتری' : 'فراوری‌کننده'}: ${_o['party'] ?? ''}  •  ورودی ${_kg(_inKg)} کیلو'),
         const SizedBox(height: 8),

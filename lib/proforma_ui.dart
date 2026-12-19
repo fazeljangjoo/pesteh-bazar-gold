@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'db.dart';
 import 'fmt.dart' show Fmt, MoneyField;
@@ -123,7 +124,7 @@ class _ProformaListScreenState extends State<ProformaListScreen> {
   Widget build(BuildContext context) {
     final bool canWrite = StaffPerms.I.can('sales.create');
     return Scaffold(
-      appBar: AppBar(title: const Text('پیش‌فاکتورها')),
+      appBar: AppBar(title: const Text('پیش‌فاکتورها'), actions: const <Widget>[GuideButton('proforma')]),
       floatingActionButton: canWrite
           ? FloatingActionButton.extended(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('پیش‌فاکتور جدید'))
           : null,
@@ -322,6 +323,7 @@ class _ProformaFormScreenState extends State<ProformaFormScreen> {
       textField(_terms, 'شرایط', lines: 2, gap: g),
     ]);
     return FormPage(
+      guideId: 'proforma', // v127: راهنما
       title: widget.editId == null ? 'پیش‌فاکتور جدید' : 'ویرایش پیش‌فاکتور',
       formKey: _form,
       actions: <Widget>[

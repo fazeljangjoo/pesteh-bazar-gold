@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -136,6 +137,7 @@ class _PartyCrmScreenState extends State<PartyCrmScreen> {
                 _loadParty();
               },
             ),
+            const GuideButton('crm'),
           ],
           bottom: const TabBar(tabs: <Widget>[Tab(text: 'یادداشت‌ها'), Tab(text: 'پیگیری‌ها')]),
         ),
@@ -474,6 +476,7 @@ class CrmDashboardScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('مدیریت ارتباط با مشتری'),
+          actions: const <Widget>[GuideButton('crm')],
           bottom: const TabBar(tabs: <Widget>[Tab(text: 'داشبورد'), Tab(text: 'طرف‌حساب‌ها')]),
         ),
         body: const TabBarView(children: <Widget>[_DashTab(), _PartiesTab()]),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 
 import 'fx_local.dart';
+import 'guide.dart';
 import 'utils.dart';
 import 'warehouse_ui.dart'; // StockApi و StockApiException
 import 'widgets.dart';
@@ -112,7 +113,7 @@ class _FxMismatchScreenState extends State<FxMismatchScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('مغایرت نرخ اسناد ارزی')),
+      appBar: AppBar(title: const Text('مغایرت نرخ اسناد ارزی'), actions: const <Widget>[GuideButton('fx_mismatch')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

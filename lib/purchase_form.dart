@@ -6,6 +6,7 @@ import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'access_catalog.dart' show FieldGate;
 import 'perms.dart'; // v87: قسمت‌های قفل/پنهان فرم
 import 'fin_block_view.dart'; // S35.T35.6f
@@ -768,7 +769,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     }
     if (_fxEditBlocked) {
       return Scaffold(
-        appBar: AppBar(title: const Text('ویرایش خرید')),
+        appBar: AppBar(title: const Text('ویرایش خرید'), actions: const <Widget>[GuideButton('purchase_form')]),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -804,6 +805,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
           )
         : null;
     return FormPage(
+      guideId: 'purchase_form', // v127: راهنما
       title: _viewOnly ? 'جزئیات خرید' : (_isEdit ? 'ویرایش خرید' : 'خرید جدید'),
       formKey: _form,
       actions: <Widget>[

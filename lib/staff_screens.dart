@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'edition.dart';
@@ -75,6 +76,7 @@ class _StaffUsersScreenState extends State<StaffUsersScreen> {
                   .then((_) => _refresh());
             },
           ),
+          const GuideButton('access'), // v127: راهنما
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -258,7 +260,7 @@ class _StaffFormScreenState extends State<StaffFormScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_isNew ? 'کارمند جدید' : 'ویرایش کارمند')),
+      appBar: AppBar(title: Text(_isNew ? 'کارمند جدید' : 'ویرایش کارمند'), actions: const <Widget>[GuideButton('access')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -423,7 +425,7 @@ class _RolesScreenState extends State<RolesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('نقش‌ها و مجوزها')),
+      appBar: AppBar(title: const Text('نقش‌ها و مجوزها'), actions: const <Widget>[GuideButton('access')]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _open(),
         icon: const Icon(Icons.add),
@@ -584,7 +586,7 @@ class _RoleEditScreenState extends State<RoleEditScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.role == null ? 'نقش جدید' : 'ویرایش نقش')),
+      appBar: AppBar(title: Text(widget.role == null ? 'نقش جدید' : 'ویرایش نقش'), actions: const <Widget>[GuideButton('access')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'excel_io.dart';
 import 'fmt.dart' show Fmt;
@@ -346,6 +347,7 @@ class _BookStatementsScreenState extends State<BookStatementsScreen> with Single
             IconButton(tooltip: 'خروجی PDF', onPressed: !ready || _busy ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
             IconButton(tooltip: 'خروجی اکسل', onPressed: !ready || _busy ? null : _excel, icon: const Icon(Icons.table_chart_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('book_statements'),
           ],
           bottom: TabBar(controller: _tc, isScrollable: true, tabs: <Widget>[for (final String t in _tabs) Tab(text: t)]),
         ),

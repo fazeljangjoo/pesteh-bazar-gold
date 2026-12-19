@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -225,7 +226,7 @@ class _UpgradeScreenState extends State<UpgradeScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('ارتقا به نسخهٔ طلایی')),
+        appBar: AppBar(title: const Text('ارتقا به نسخهٔ طلایی'), actions: const <Widget>[GuideButton('upgrade')]),
         body: _busy
             ? const Center(child: CircularProgressIndicator())
             : ListView(padding: const EdgeInsets.all(16), children: <Widget>[

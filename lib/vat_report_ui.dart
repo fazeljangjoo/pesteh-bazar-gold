@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'fmt.dart' show Fmt;
 
 import 'excel_io.dart';
+import 'guide.dart';
 import 'ledger_labels.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
@@ -399,6 +400,7 @@ class _VatReportScreenState extends State<VatReportScreen> {
             IconButton(tooltip: 'خروجی PDF', onPressed: d == null || _loading ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
             IconButton(tooltip: 'خروجی اکسل', onPressed: d == null || _loading ? null : _excel, icon: const Icon(Icons.table_chart_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('vat'),
           ],
         ),
         body: Column(children: <Widget>[

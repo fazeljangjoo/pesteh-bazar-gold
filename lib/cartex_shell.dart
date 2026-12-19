@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'guide.dart';
 import 'license_service.dart';
 import 'lot_cartex_ui.dart' show LotCartexView;
 import 'widgets.dart' show confirm;
@@ -22,6 +23,7 @@ class CartexShell extends StatelessWidget {
         title: const Text('کارتکس'),
         actions: <Widget>[
           IconButton(tooltip: 'خروج', icon: const Icon(Icons.logout), onPressed: () => _logout(context)),
+          const GuideButton('cartex'), // v127: راهنما
         ],
       ),
       body: const LotCartexView(),

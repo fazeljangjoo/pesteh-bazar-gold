@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'package:sqflite/sqflite.dart' show Database;
 
@@ -199,6 +200,7 @@ class _ReturnFormState extends State<_ReturnForm> {
 
     if (!wide) {
       return FormPage(
+        guideId: 'returns', // v127: راهنما
         title: widget.title,
         formKey: _form,
         actions: <Widget>[saveBtn],
@@ -218,6 +220,7 @@ class _ReturnFormState extends State<_ReturnForm> {
       );
     }
     return FormPage(
+      guideId: 'returns', // v127: راهنما
       title: widget.title,
       formKey: _form,
       actions: <Widget>[saveBtn],
@@ -319,6 +322,7 @@ class ReturnsListScreen extends StatelessWidget {
         appBar: AppBar(
           title: const Text('برگشت‌ها'),
           bottom: const TabBar(tabs: <Widget>[Tab(text: 'برگشت از فروش'), Tab(text: 'برگشت از خرید')]),
+          actions: const <Widget>[GuideButton('returns')],
         ),
         body: const TabBarView(children: <Widget>[_ReturnsTab(isSale: true), _ReturnsTab(isSale: false)]),
       ),

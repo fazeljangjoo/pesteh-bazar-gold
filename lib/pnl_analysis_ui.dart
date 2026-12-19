@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'charts.dart' show faCompact;
 import 'excel_io.dart';
@@ -579,6 +580,7 @@ class _PnlAnalysisScreenState extends State<PnlAnalysisScreen> {
             IconButton(tooltip: 'چاپ PDF شاخص‌ها', onPressed: s == null || _loading ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
             IconButton(tooltip: 'اکسل', onPressed: s == null || _loading ? null : _excel, icon: const Icon(Icons.table_chart_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('pnl_analysis'),
           ],
         ),
         body: Center(

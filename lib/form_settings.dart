@@ -1,6 +1,7 @@
 // S35.T35.1 — on/off switches of the professional purchase/sale form features («تنظیمات فرم‌ها»).
 // Server = source of truth (server/backend/api/form_settings.php, app_settings k='form.<key>'); a local mirror table keeps the
 // last known values for offline use. All features default OFF => forms/PDFs behave exactly as before until a switch is turned on.
+import 'guide.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -252,7 +253,7 @@ class _FormSettingsScreenState extends State<FormSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تنظیمات فرم‌ها')),
+      appBar: AppBar(title: const Text('تنظیمات فرم‌ها'), actions: const <Widget>[GuideButton('form_settings')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _rows.isEmpty

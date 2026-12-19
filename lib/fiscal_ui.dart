@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'edition.dart';
+import 'guide.dart';
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi;
 import 'widgets.dart';
@@ -289,7 +290,7 @@ class _FiscalSettingsScreenState extends State<FiscalSettingsScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('سال مالی و مالیات')),
+        appBar: AppBar(title: const Text('سال مالی و مالیات'), actions: const <Widget>[GuideButton('fiscal')]),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _run(() => FiscalService.I.createNext()),
           icon: const Icon(Icons.add),

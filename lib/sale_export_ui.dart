@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'export_docs_pdf.dart';
 import 'utils.dart';
@@ -139,7 +140,7 @@ class _SaleExportScreenState extends State<SaleExportScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('اطلاعات صادراتی فروش')),
+        appBar: AppBar(title: const Text('اطلاعات صادراتی فروش'), actions: const <Widget>[GuideButton('sale_export')]),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(padding: const EdgeInsets.all(12), children: <Widget>[

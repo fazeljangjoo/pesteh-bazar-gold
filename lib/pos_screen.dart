@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'db.dart';
@@ -710,7 +711,7 @@ class _PosScreenState extends State<PosScreen> {
   Widget build(BuildContext context) {
     if (!StaffPerms.I.can('pos.use') || !StaffPerms.I.can('sales.create')) {
       return Scaffold(
-        appBar: AppBar(title: const Text('صندوق فروش')),
+        appBar: AppBar(title: const Text('صندوق فروش'), actions: const <Widget>[GuideButton('pos')]),
         body: const Center(child: Text('مجوز استفاده از صندوق فروش را ندارید')),
       );
     }
@@ -722,10 +723,11 @@ class _PosScreenState extends State<PosScreen> {
       IconButton(tooltip: 'چاپ آخرین رسید', icon: const Icon(Icons.receipt_long), onPressed: _printLast),
       IconButton(tooltip: 'تنظیمات چاپ', icon: const Icon(Icons.settings_outlined), onPressed: () => showPrintSettings(context)),
       IconButton(tooltip: 'خلاصهٔ شیفت', icon: const Icon(Icons.point_of_sale), onPressed: _shiftDialog),
+      const GuideButton('pos'),
     ];
     if (_loading) {
       return Scaffold(
-          appBar: AppBar(title: const Text('صندوق فروش')), body: const Center(child: CircularProgressIndicator()));
+          appBar: AppBar(title: const Text('صندوق فروش'), actions: const <Widget>[GuideButton('pos')]), body: const Center(child: CircularProgressIndicator()));
     }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints bc) {

@@ -10,6 +10,7 @@ import 'package:sqflite/sqflite.dart';
 import 'db.dart';
 import 'form_settings.dart' show FormSettingsLocal;
 import 'grade_lines_ui.dart' show GradeLinesLocal;
+import 'guide.dart'; // v127: راهنما
 import 'import_screen.dart' show ImportScreen;
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
@@ -228,6 +229,7 @@ class _PriceTableScreenState extends State<PriceTableScreen> {
               if (mounted) _load();
             },
           ),
+        const GuideButton('price_table'), // v127: راهنما
       ]),
       floatingActionButton: _offline ? null : FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
       body: _loading

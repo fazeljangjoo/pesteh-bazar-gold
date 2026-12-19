@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'package:flutter/services.dart';
 
 import 'assistant_api.dart';
@@ -275,6 +276,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       appBar: AppBar(
         leading: BackButton(onPressed: _back),
         title: Text(_title, overflow: TextOverflow.ellipsis),
+        actions: const <Widget>[GuideButton('assistant')],
       ),
       body: Column(
         children: [

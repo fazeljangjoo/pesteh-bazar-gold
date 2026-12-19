@@ -21,6 +21,7 @@ import 'workshop_reports_ui.dart' show CrackLineReportScreen, wsPrintOp, wsPrint
 import 'ws_shifts_ui.dart' show WsShiftsCard; // v86: شیفت‌های شکست
 import 'ws_recrack_ui.dart' show WsRecrackCard; // v91 p4: شکست مجدد نشکن
 import 'workshop_ui.dart' show kWsBuyLabel, kWsCostFields, kWsMissingInputCost, wsCanCost, wsParseNum, wsReadOnlyField;
+import 'guide.dart'; // v127: راهنما
 
 /// فاز ۲ مجد — «کارگاه مرحله‌ای» (فایل مشترک اندروید و ویندوز؛ بدون واژهٔ مخصوص پلتفرم).
 ///   [WorkshopOpenFormScreen]  شروع عملیات: سربرگ + ورودی‌ها ⇒ workshop.open (ورودی‌ها همان لحظه از موجودی کم می‌شوند).
@@ -925,7 +926,7 @@ class _WorkshopOpenFormScreenState extends State<WorkshopOpenFormScreen> {
     const SizedBox gap = SizedBox(height: 10);
     final String? op = _op;
     return Scaffold(
-      appBar: AppBar(title: Text('${_isEdit ? 'ویرایش عملیات کارگاه' : 'شروع عملیات کارگاه'}${op == null ? '' : ' — ${kWsOpLabels[op]}'}')), // v94
+      appBar: AppBar(title: Text('${_isEdit ? 'ویرایش عملیات کارگاه' : 'شروع عملیات کارگاه'}${op == null ? '' : ' — ${kWsOpLabels[op]}'}'), actions: const <Widget>[GuideButton('workshop')]), // v94
       body: LayoutBuilder(builder: (BuildContext context, BoxConstraints c) {
         final bool wide = c.maxWidth >= 900;
         final bool rowHead = c.maxWidth >= 560;
@@ -1083,6 +1084,7 @@ class _WorkshopOpsScreenState extends State<WorkshopOpsScreen> {
             onPressed: visible.isEmpty ? null : () => wsPrintOpsList(context, visible, titleOf: wsOpTitle, subtitle: _onlyOpen ? 'فقط عملیات باز' : 'همهٔ عملیات'),
           ),
           IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load),
+          const GuideButton('workshop'), // v127: راهنما
         ],
       ),
       floatingActionButton: _can('workshop.operate') || _can('processing.create')
@@ -1893,6 +1895,7 @@ class _WorkshopOpScreenState extends State<WorkshopOpScreen> {
               onPressed: _d.isEmpty ? null : () => wsPrintOp(context, _d, title: wsOpTitle(_d), titleOf: _outTitle, extra: _printExtra()),
             ),
             IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load),
+            const GuideButton('workshop'), // v127: راهنما
           ],
         ),
         body: _loading && _d.isEmpty

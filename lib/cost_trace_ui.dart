@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'cost_trace_calc.dart';
 import 'crack_ui.dart' show CrackListScreen;
 import 'fmt.dart' show Fmt;
+import 'guide.dart'; // v127: راهنما
 import 'lot_cartex_ui.dart' show LotCartexFocusScreen;
 import 'mix_staged_ui.dart' show MixProcessScreen;
 import 'pdf_output.dart';
@@ -179,6 +180,7 @@ class _CostTraceScreenState extends State<CostTraceScreen> {
       appBar: AppBar(title: const Text('رهگیری بها تمام شده'), actions: <Widget>[
         IconButton(tooltip: 'چاپ', icon: const Icon(Icons.print), onPressed: r == null ? null : _print),
         IconButton(tooltip: 'بازخوانی', icon: const Icon(Icons.refresh), onPressed: _loading ? null : _load),
+        const GuideButton('cost_trace'), // v127: راهنما
       ]),
       body: Column(children: <Widget>[
         Padding(
@@ -445,6 +447,7 @@ class _CostTraceLotScreenState extends State<CostTraceLotScreen> {
       appBar: AppBar(title: Text(l == null ? 'رهگیری بها' : '${l.name} · ${l.code}‏'), actions: <Widget>[
         IconButton(tooltip: 'چاپ گزارش', icon: const Icon(Icons.print), onPressed: _d == null ? null : _print),
         IconButton(tooltip: 'بازخوانی', icon: const Icon(Icons.refresh), onPressed: _loading ? null : _load),
+        const GuideButton('cost_trace'), // v127: راهنما
       ]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

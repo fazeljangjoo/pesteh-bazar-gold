@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'lot_chain_ui.dart';
 import 'perms.dart' show StaffPerms;
@@ -104,6 +105,7 @@ class _LotTraceScreenState extends State<LotTraceScreen> {
               icon: const Icon(Icons.timeline),
               onPressed: () => Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => LotChainScreen(code: _c.text.trim().isEmpty ? null : _c.text.trim()))),
             ),
+          const GuideButton('lot_trace'),
         ]),
         body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
           TextField(
@@ -192,7 +194,7 @@ class _OrchardFlowScreenState extends State<OrchardFlowScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('جریان باغ تا فروش'), actions: <Widget>[IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
+        appBar: AppBar(title: const Text('جریان باغ تا فروش'), actions: <Widget>[IconButton(icon: const Icon(Icons.refresh), onPressed: _load), const GuideButton('orchard')]),
         body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
           TextField(
             controller: _season,

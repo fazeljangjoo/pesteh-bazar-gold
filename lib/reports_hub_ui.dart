@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'charts.dart';
 import 'db.dart' show AppDb;
@@ -118,6 +119,7 @@ class ReportsHubScreen extends StatelessWidget {
                 ),
               ),
             ),
+            const GuideButton('reports_hub'),
           ],
           bottom: TabBar(isScrollable: true, tabs: <Widget>[for (final (String, IconData, Widget) t in tabs) Tab(icon: Icon(t.$2), text: t.$1)]),
         ),
@@ -1302,6 +1304,7 @@ class _KoutDetailPage extends StatelessWidget {
             tooltip: 'چاپ',
             icon: const Icon(Icons.print_outlined),
             onPressed: () => _print(context, title: 'کوت ${k.name} (${k.code})', kv: kv, headers: headers, rows: rows)),
+        const GuideButton('reports_hub'),
       ]),
       body: _wide(ListView(padding: const EdgeInsets.all(12), children: <Widget>[
         _stats(<_Stat>[for (final List<String> e in kv.skip(2)) _Stat(label: e[0], value: e[1])]),
@@ -1386,6 +1389,7 @@ class _SepDetailPageState extends State<_SepDetailPage> {
                     <String>['خروجی‌ها', '', '', '', '', '', if (m) '', if (m) ''],
                     for (final List<String> r in rOut) <String>[r[0], r[1], '', r[2], r[3], r[4], if (m) r[5], if (m) r[6]],
                   ])),
+        const GuideButton('reports_hub'),
       ]),
       body: _err != null
           ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err!, textAlign: TextAlign.center)))

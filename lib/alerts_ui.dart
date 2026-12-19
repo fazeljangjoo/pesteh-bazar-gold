@@ -1,4 +1,5 @@
 // فاز ۲ «قابلیت‌های فناورانه» — هشدارها، آستانهٔ موجودی کم، مدیریت وب‌هوک و زنگ هشدار. پشت پرچم features.events (پیش‌فرض خاموش).
+import 'guide.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -148,6 +149,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
             icon: const Icon(Icons.tune),
           ),
         IconButton(tooltip: 'به‌روزرسانی', onPressed: _load, icon: const Icon(Icons.refresh)),
+        const GuideButton('alerts'), // v127: راهنما
       ]),
       body: Column(children: <Widget>[
         SwitchListTile(
@@ -260,7 +262,7 @@ class _AlertSettingsScreenState extends State<AlertSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('آستانهٔ موجودی کم')),
+      appBar: AppBar(title: const Text('آستانهٔ موجودی کم'), actions: const <Widget>[GuideButton('alerts')]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _saving ? null : _save,
         icon: const Icon(Icons.save_outlined),
@@ -376,7 +378,7 @@ class _WebhooksScreenState extends State<WebhooksScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('وب‌هوک‌ها')),
+      appBar: AppBar(title: const Text('وب‌هوک‌ها'), actions: const <Widget>[GuideButton('webhooks')]),
       floatingActionButton: FloatingActionButton.extended(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('افزودن')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -530,7 +532,7 @@ class _DeliveriesScreenState extends State<_DeliveriesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('تاریخچهٔ ارسال — ${widget.webhook['name'] ?? ''}'), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      appBar: AppBar(title: Text('تاریخچهٔ ارسال — ${widget.webhook['name'] ?? ''}'), actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh)), const GuideButton('webhooks')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _items.isEmpty

@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'warehouse_ui.dart';
@@ -114,6 +115,7 @@ class _DataHealthScreenState extends State<DataHealthScreen> {
           title: const Text('سلامت داده‌ها'),
           actions: <Widget>[
             IconButton(icon: const Icon(Icons.refresh), tooltip: 'بررسی دوباره', onPressed: _loading ? null : _run),
+            const GuideButton('data_health'), // v127: راهنما
           ],
         ),
         body: _loading && r == null

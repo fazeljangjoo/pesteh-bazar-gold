@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'settle_ui.dart' show showDocTrails; // v93
 
 import 'db.dart';
@@ -322,6 +323,7 @@ class _PaymentScreenState extends State<PaymentScreen> with EditGuard<PaymentScr
               icon: const Icon(Icons.picture_as_pdf_outlined),
               tooltip: 'خروجی PDF',
             ),
+          const GuideButton('payment'),
         ],
       ),
       body: _loading

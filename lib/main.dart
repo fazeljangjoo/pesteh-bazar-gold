@@ -88,6 +88,7 @@ import 'subscription_screen.dart';
 import 'sync_service.dart';
 import 'sync_status_ui.dart'; // S7
 import 'error_monitor.dart';
+import 'guide.dart'; // v127
 
 void main() {
   // چترِ ایمنیِ سراسری: اگر جایی خطایی بدون try/catch رها شود (مثلاً یک استثنای
@@ -286,6 +287,16 @@ class _HomeShellState extends State<HomeShell> {
                 ),
                 const Divider(height: 1),
               ],
+              // v127: راهنمای تصویری همهٔ بخش‌ها
+              ListTile(
+                leading: const Icon(Icons.menu_book_outlined),
+                title: const Text('راهنمای برنامه'),
+                subtitle: const Text('آموزش تصویری و گام‌به‌گام همهٔ بخش‌ها', style: TextStyle(fontSize: 11.5)),
+                onTap: () {
+                  _closeMenu(context);
+                  _push(context, MaterialPageRoute<void>(builder: (_) => const GuideCenterScreen()));
+                },
+              ),
               // v96: «گزارشات» (در ویندوز درست زیر «خانه» در منوی کناری است)
               if (!Platform.isWindows && StaffPerms.I.can('reports.view'))
                 ListTile(

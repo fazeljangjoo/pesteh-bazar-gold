@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'fmt.dart' show Fmt;
 import 'utils.dart';
@@ -107,7 +108,7 @@ class _KpiDashboardScreenState extends State<KpiDashboardScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('داشبورد KPI'), actions: <Widget>[IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
+        appBar: AppBar(title: const Text('داشبورد KPI'), actions: <Widget>[IconButton(icon: const Icon(Icons.refresh), onPressed: _load), const GuideButton('kpi')]),
         body: RefreshIndicator(
           onRefresh: _load,
           child: ListView(padding: const EdgeInsets.all(12), children: <Widget>[

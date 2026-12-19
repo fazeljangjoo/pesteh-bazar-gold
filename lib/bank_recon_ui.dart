@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'package:flutter/services.dart';
 
 import 'fmt.dart' show Fmt;
@@ -210,6 +211,7 @@ class _BankReconScreenState extends State<BankReconScreen> {
         appBar: AppBar(title: const Text('مغایرت‌گیری بانکی'), actions: <Widget>[
           IconButton(tooltip: 'ورود صورت‌حساب', onPressed: _uid == null ? null : _import, icon: const Icon(Icons.upload_file)),
           IconButton(tooltip: 'تطبیق خودکار', onPressed: _uid == null ? null : _auto, icon: const Icon(Icons.auto_fix_high)),
+          const GuideButton('bank_recon'),
         ]),
         body: _error != null && _banks.isEmpty
             ? Center(child: Text(_error!))

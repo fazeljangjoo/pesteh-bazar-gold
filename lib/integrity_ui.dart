@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'guide.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
 
 /// S16.T16.6b — «کنترل صحت حسابداری» (gold). Calls accounting.integrity (read-only) and accounting.rebuild (re-post all documents).
@@ -109,6 +110,7 @@ class _IntegrityScreenState extends State<IntegrityScreen> {
           title: const Text('کنترل صحت حسابداری'),
           actions: <Widget>[
             IconButton(tooltip: 'کنترل دوباره', icon: const Icon(Icons.refresh), onPressed: _busy ? null : _run),
+            const GuideButton('integrity'),
           ],
         ),
         body: _busy

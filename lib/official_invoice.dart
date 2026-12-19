@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart' as sp;
 import 'company_profile.dart';
 import 'db.dart';
 import 'excel_io.dart';
+import 'guide.dart';
 import 'pdf_output.dart';
 import 'pdf_service.dart';
 import 'utils.dart';
@@ -546,6 +547,7 @@ class _OfficialInvoicesScreenState extends State<OfficialInvoicesScreen> {
             IconButton(tooltip: 'خروجی JSON', onPressed: _list.isEmpty ? null : () => OfficialInvoiceExport.json(context, _list.where((OfficialInvoice i) => i.canIssue).toList()), icon: const Icon(Icons.data_object)),
             IconButton(tooltip: 'خروجی اکسل', onPressed: _list.isEmpty ? null : () => OfficialInvoiceExport.excel(context, _list.where((OfficialInvoice i) => i.canIssue).toList()), icon: const Icon(Icons.table_chart_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('official_invoice'),
           ],
         ),
         body: _loading

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'fmt.dart' show Fmt;
 
 import 'excel_io.dart';
@@ -816,6 +817,7 @@ class _LedgerReportsScreenState extends State<LedgerReportsScreen> {
             IconButton(tooltip: 'خروجی PDF', onPressed: !hasData || _loading ? null : _pdf, icon: const Icon(Icons.picture_as_pdf_outlined)),
             IconButton(tooltip: 'خروجی اکسل', onPressed: !hasData || _loading ? null : _excel, icon: const Icon(Icons.table_chart_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('ledgers'),
           ],
         ),
         body: Column(children: <Widget>[

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -354,6 +355,7 @@ class _ChequeListScreenState extends State<ChequeListScreen> with SingleTickerPr
                 onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ChequeReportScreen())),
                 icon: const Icon(Icons.assessment_outlined)),
             IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('cheques'),
           ],
         ),
         body: _loading
@@ -464,7 +466,7 @@ class _ChequeDetailScreenState extends State<ChequeDetailScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: Text('چک ${_c['number'] ?? ''}')),
+        appBar: AppBar(title: Text('چک ${_c['number'] ?? ''}'), actions: const <Widget>[GuideButton('cheques')]),
         body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
           Card(
             child: Padding(

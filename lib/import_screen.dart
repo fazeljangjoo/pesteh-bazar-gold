@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart' show XFile, XTypeGroup, openFile;
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'edition.dart';
 import 'excel_io.dart';
@@ -143,7 +144,7 @@ class _ImportScreenState extends State<ImportScreen> {
     final String title = widget.fixedKind == null ? 'ورود اطلاعات از اکسل' : 'اضافه کردن از اکسل';
     if (!(widget.perms != null ? StaffPerms.I.canAny(widget.perms!) : StaffPerms.I.can('parties.create'))) {
       return Scaffold(
-          appBar: AppBar(title: Text(title)),
+          appBar: AppBar(title: Text(title), actions: <Widget>[GuideButton(widget.fixedKind == null ? 'import_excel' : 'marketing')]),
           body: const Center(child: Text('مجوز ورود اطلاعات را ندارید')));
     }
     final int bad = _rows.where((ImpRow r) => !r.ok).length;
@@ -152,7 +153,7 @@ class _ImportScreenState extends State<ImportScreen> {
     // v91: با ردیف خطادار هم می‌شود ثبت کرد (فقط ردیف‌های سالم)، مگر «همه‌یا‌هیچ» روشن باشد.
     final bool canSend = good > 0 && !_busy && (bad == 0 || !_allOrNothing);
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: <Widget>[GuideButton(widget.fixedKind == null ? 'import_excel' : 'marketing')]),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: <Widget>[

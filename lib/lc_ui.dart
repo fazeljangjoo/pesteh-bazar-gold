@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'form_layout.dart';
 import 'perms.dart';
@@ -124,7 +125,7 @@ class _LcListScreenState extends State<LcListScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('اعتبارات اسنادی'), actions: <Widget>[IconButton(icon: const Icon(Icons.refresh), onPressed: _load)]),
+        appBar: AppBar(title: const Text('اعتبارات اسنادی'), actions: <Widget>[IconButton(icon: const Icon(Icons.refresh), onPressed: _load), const GuideButton('lc')]),
         floatingActionButton: _canEdit ? FloatingActionButton.extended(onPressed: () => _edit(), icon: const Icon(Icons.add), label: const Text('اعتبار جدید')) : null,
         body: Column(children: <Widget>[
           if (_loading) const LinearProgressIndicator(),
@@ -307,6 +308,7 @@ class _LcFormScreenState extends State<LcFormScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: FormPage(
+        guideId: 'lc', // v127: راهنما
         title: widget.lc == null ? 'اعتبار اسنادی جدید' : 'ویرایش اعتبار اسنادی',
         actions: <Widget>[
           FilledButton.icon(onPressed: _busy ? null : _save, icon: const Icon(Icons.save_outlined), label: const Text('ذخیره')),

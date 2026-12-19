@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'renewal_screen.dart';
@@ -229,7 +230,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     final r = _result;
     final valid = r?.state == LicenseState.valid;
     return Scaffold(
-      appBar: AppBar(title: const Text('اشتراک من')),
+      appBar: AppBar(title: const Text('اشتراک من'), actions: const <Widget>[GuideButton('subscription')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

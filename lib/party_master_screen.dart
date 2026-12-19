@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'crm_ui.dart';
 import 'fmt.dart' show Fmt;
@@ -207,6 +208,7 @@ class _PartyMasterScreenState extends State<PartyMasterScreen> {
           IconButton(tooltip: 'تماس', icon: const Icon(Icons.call_outlined), onPressed: () => crmLaunch(context, 'tel', _phone.text)),
         if (_phone.text.trim().isNotEmpty)
           IconButton(tooltip: 'پیامک', icon: const Icon(Icons.sms_outlined), onPressed: () => crmLaunch(context, 'sms', _phone.text)),
+        const GuideButton('parties'),
       ],
     );
 

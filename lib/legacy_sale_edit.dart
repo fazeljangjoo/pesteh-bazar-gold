@@ -2,6 +2,7 @@
 // هر قلم: وزن و فی؛ و خریدار، توضیحات، هزینهٔ کارگر/حمل. گونی هر قلم همان مقدار ثبت‌شده می‌ماند.
 // سرور (sales.update با items چندتایی) اقلام را برمی‌گرداند و دوباره برمی‌دارد؛ بهای تمام‌شده و سند حسابداری دوباره ثبت می‌شود.
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'db.dart';
 import 'doc_actions_ui.dart' show LockedFormBanner, LockedFields, SaleDocActions, canUnlockSale;
@@ -125,7 +126,7 @@ class _LegacySaleFormState extends State<LegacySaleForm> {
       MoneyField(controller: _transport, label: 'هزینه حمل‌ونقل / باسکول — اختیاری'),
     ];
     return Scaffold(
-      appBar: AppBar(title: Text(_viewOnly ? 'جزئیات فروش' : 'ویرایش فروش')),
+      appBar: AppBar(title: Text(_viewOnly ? 'جزئیات فروش' : 'ویرایش فروش'), actions: const <Widget>[GuideButton('sale_form')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(16), children: <Widget>[

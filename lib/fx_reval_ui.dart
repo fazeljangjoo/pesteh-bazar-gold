@@ -22,6 +22,7 @@ import 'fx_rates_ui.dart' show FxRatesScreen;
 import 'fx_reval_api.dart'; // FxRevalApi.I / FxRevalPerms + (export) همهٔ مدل‌ها و FxRevalException
 import 'fx_reval_export.dart' show FxRevalExportButtons; // مرحلهٔ ۱۳ (Excel/PDF)
 import 'fx_reval_history_ui.dart' show FxRevalHistory; // مرحلهٔ ۱۲ (فایل history خودش از همین فایل API عمومی می‌گیرد؛ ایمپورت دوری مجاز است)
+import 'guide.dart';
 import 'utils.dart' show faNum, jalaliDate, jalaliDateFromDt, toFaDigits;
 import 'widgets.dart' show JalaliDateField, snack;
 
@@ -359,7 +360,7 @@ class _FxRevalScreenState extends State<FxRevalScreen> {
   Widget build(BuildContext context) {
     if (!FxRevalPerms.canView) {
       return Scaffold(
-        appBar: AppBar(title: const Text('تسعیر ارز')),
+        appBar: AppBar(title: const Text('تسعیر ارز'), actions: const <Widget>[GuideButton('fx_reval')]),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -374,7 +375,7 @@ class _FxRevalScreenState extends State<FxRevalScreen> {
         final bool showApply = FxRevalPerms.canApply;
         final Object? applyErr = _applyError;
         return Scaffold(
-          appBar: AppBar(title: const Text('تسعیر ارز')),
+          appBar: AppBar(title: const Text('تسعیر ارز'), actions: const <Widget>[GuideButton('fx_reval')]),
           // حالت کارت (باریک/اندروید): نوار ثابت پایین با SafeArea
           bottomNavigationBar: (showApply && !wide)
               ? Material(

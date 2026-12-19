@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -94,7 +95,7 @@ class _BackupScreenState extends State<BackupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('پشتیبان‌گیری')),
+      appBar: AppBar(title: const Text('پشتیبان‌گیری'), actions: const <Widget>[GuideButton('backup')]),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [

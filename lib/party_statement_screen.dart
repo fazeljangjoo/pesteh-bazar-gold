@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 
 import 'pdf_output.dart';
@@ -183,6 +184,7 @@ class _PartyStatementScreenState extends State<PartyStatementScreen> {
             icon: const Icon(Icons.picture_as_pdf_outlined),
             onPressed: _loading || _error != null ? null : _pdf,
           ),
+          const GuideButton('party_statement'),
         ],
       ),
       body: _loading
@@ -366,7 +368,7 @@ class _PartyAgingScreenState extends State<PartyAgingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('سن بدهی و مطالبات')),
+      appBar: AppBar(title: const Text('سن بدهی و مطالبات'), actions: const <Widget>[GuideButton('party_statement')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

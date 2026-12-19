@@ -6,6 +6,7 @@ import 'perms.dart' show StaffPerms;
 import 'returns_ui.dart' show ReturnsHelp;
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
+import 'guide.dart'; // v127: راهنما
 
 /// CP4 — سود و زیان خط شکست (اندروید/ویندوز؛ فایل مشترک).
 /// سرور (S2): `reports.crack_profit`، `workshop.crack_pool_get|extra|close|reopen` — همه فقط gold + `profit.view` (نوشتنی‌ها `workshop.manage` هم).
@@ -418,6 +419,7 @@ class _CrackProfitScreenState extends State<CrackProfitScreen> {
           actions: <Widget>[
             if (allowed) IconButton(tooltip: 'فهرست گزارش‌های خط شکست', onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CrackListScreen(pushed: true))), icon: const Icon(Icons.list_alt_outlined)),
             if (allowed) IconButton(tooltip: 'تازه‌سازی', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+            const GuideButton('crack_profit'), // v127: راهنما
           ],
         ),
         body: !allowed

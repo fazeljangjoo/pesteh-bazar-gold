@@ -2,6 +2,7 @@ import 'edit_guard_ui.dart'; // فاز ۳: ویرایش امن
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'fmt.dart' show Fmt;
 import 'form_layout.dart';
 import 'lot_trace_ui.dart'; // S31.T31.7b
@@ -224,6 +225,7 @@ class _OrchardsScreenState extends State<OrchardsScreen> {
               onPressed: () => _open(const LotTraceScreen()),
             ),
           IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load),
+          const GuideButton('orchard'), // v127: راهنما
         ],
       ),
       floatingActionButton: _can('orchards.manage')
@@ -322,6 +324,7 @@ class _OrchardFormScreenState extends State<OrchardFormScreen> {
     final double g = kFormGap;
     Widget pad(Widget w) => Padding(padding: EdgeInsets.only(bottom: g), child: w);
     return FormPage(
+      guideId: 'orchard', // v127: راهنما
       title: widget.orchard == null ? 'باغ جدید' : 'ویرایش باغ',
       actions: <Widget>[
         FilledButton.icon(
@@ -582,6 +585,7 @@ class _OrchardDetailScreenState extends State<OrchardDetailScreen> {
                   }
                 },
               ),
+            const GuideButton('orchard'), // v127: راهنما
           ],
         ),
         body: _loading && _d.isEmpty
@@ -748,7 +752,7 @@ class _OrchardReportScreenState extends State<OrchardReportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('گزارش عملکرد باغ‌ها')),
+      appBar: AppBar(title: const Text('گزارش عملکرد باغ‌ها'), actions: const <Widget>[GuideButton('orchard')]),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: <Widget>[

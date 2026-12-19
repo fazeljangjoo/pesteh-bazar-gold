@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -209,7 +210,7 @@ class _CompanySettingsScreenState extends State<CompanySettingsScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('مشخصات شرکت و قالب فاکتور')),
+        appBar: AppBar(title: const Text('مشخصات شرکت و قالب فاکتور'), actions: const <Widget>[GuideButton('company_settings')]),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _wideWrap(context, ListView(padding: const EdgeInsets.all(16), children: <Widget>[

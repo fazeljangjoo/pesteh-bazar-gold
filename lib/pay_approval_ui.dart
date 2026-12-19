@@ -1,5 +1,6 @@
 // S31.T31.3b — owner screen for the second approval of staff payments above a limit (server: pay_approval.*),
 // plus a global «pending approval» notice raised by the sync queue when payments.save was diverted.
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'fmt.dart' show Fmt, MoneyField;
@@ -129,7 +130,7 @@ class _PayApprovalScreenState extends State<PayApprovalScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تأیید پرداخت‌های بالای سقف')),
+      appBar: AppBar(title: const Text('تأیید پرداخت‌های بالای سقف'), actions: const <Widget>[GuideButton('pay_approvals')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(12), children: <Widget>[

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'excel_io.dart';
+import 'guide.dart';
 import 'ledger_reports_ui.dart' show LedgerTables, kLrExportMax;
 import 'pdf_output.dart';
 import 'pdf_service.dart';
@@ -181,7 +182,7 @@ class _EBooksScreenState extends State<EBooksScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('دفاتر الکترونیک', style: TextStyle(fontSize: 16))),
+        appBar: AppBar(title: const Text('دفاتر الکترونیک', style: TextStyle(fontSize: 16)), actions: const <Widget>[GuideButton('ebooks')]),
         body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
           Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: <Widget>[
             DropdownButton<int?>(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi;
@@ -45,6 +46,7 @@ class AccountsScreen extends StatelessWidget {
         child: Scaffold(
           appBar: AppBar(
             title: const Text('سرفصل حساب‌ها'),
+            actions: const <Widget>[GuideButton('accounts')],
             bottom: const TabBar(tabs: <Tab>[Tab(text: 'حساب‌ها'), Tab(text: 'تفصیلی'), Tab(text: 'نقش‌ها')]),
           ),
           body: const TabBarView(children: <Widget>[_AccountsTab(), _TafsiliTab(), _RolesTab()]),

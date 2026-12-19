@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'fmt.dart' show Fmt;
 
 import 'sync_screen.dart';
@@ -38,7 +39,7 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('پسته بازار'), actions: const <Widget>[LiveAlertsBell(), ReminderBell(), FiscalSwitcher()]),
+      appBar: AppBar(title: const Text('پسته بازار'), actions: const <Widget>[LiveAlertsBell(), ReminderBell(), FiscalSwitcher(), GuideButton('home')]),
       body: LiveQuery<List<Object?>>(
         tab: 0,
         load: () => Future.wait<Object?>([

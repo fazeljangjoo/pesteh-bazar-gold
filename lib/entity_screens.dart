@@ -6,6 +6,7 @@ import 'entity_store.dart';
 import 'party_field.dart';
 import 'utils.dart';
 import 'widgets.dart';
+import 'guide.dart'; // v127: راهنما
 
 /// Display text of one field value (Persian digits, Jalali dates, enum labels).
 String entityDisplay(EntityField f, Object? v) {
@@ -120,10 +121,10 @@ class _EntityListScreenState extends State<EntityListScreen> {
   Widget build(BuildContext context) {
     final spec = _spec;
     if (spec == null) {
-      return Scaffold(appBar: AppBar(title: const Text('بخش نامعتبر')), body: const SizedBox.shrink());
+      return Scaffold(appBar: AppBar(title: const Text('بخش نامعتبر'), actions: const <Widget>[GuideButton('entities')]), body: const SizedBox.shrink());
     }
     return Scaffold(
-      appBar: AppBar(title: Text(spec.label)),
+      appBar: AppBar(title: Text(spec.label), actions: <Widget>[GuideButton(widget.entity == 'crack_lines' ? 'crack_lines' : 'entities')]),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _open(),
         tooltip: 'افزودن',
@@ -404,10 +405,10 @@ class _EntityFormScreenState extends State<EntityFormScreen> {
   Widget build(BuildContext context) {
     final spec = _spec;
     if (spec == null) {
-      return Scaffold(appBar: AppBar(title: const Text('بخش نامعتبر')), body: const SizedBox.shrink());
+      return Scaffold(appBar: AppBar(title: const Text('بخش نامعتبر'), actions: const <Widget>[GuideButton('entities')]), body: const SizedBox.shrink());
     }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.uid == null ? 'افزودن ${spec.label}' : 'ویرایش ${spec.label}')),
+      appBar: AppBar(title: Text(widget.uid == null ? 'افزودن ${spec.label}' : 'ویرایش ${spec.label}'), actions: <Widget>[GuideButton(widget.entity == 'crack_lines' ? 'crack_lines' : 'entities')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Form(

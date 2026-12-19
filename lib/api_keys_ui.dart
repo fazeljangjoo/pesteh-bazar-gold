@@ -1,5 +1,6 @@
 // فاز ۳ «قابلیت‌های فناورانه» — مدیریت کلید API (فقط settings.manage): ساخت (نام + scope)، نمایش یک‌بارهٔ کلید، لغو، آخرین استفاده.
 // پشت پرچم features.api (پیش‌فرض خاموش). مستندات: https://<host>/backend/api/v1/api_docs.php
+import 'guide.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
@@ -102,7 +103,7 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('کلیدهای API')),
+      appBar: AppBar(title: const Text('کلیدهای API'), actions: const <Widget>[GuideButton('api_keys')]),
       floatingActionButton: FloatingActionButton.extended(onPressed: _loading ? null : _create, icon: const Icon(Icons.add), label: const Text('کلید جدید')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

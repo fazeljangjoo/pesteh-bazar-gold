@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'package:flutter/services.dart' show TextInputFormatter;
 
 import 'access_ui.dart' show AccessHomeScreen;
@@ -80,14 +81,14 @@ class MarketingHomeScreen extends StatelessWidget {
           ])
         : const Text('بازاریابی بین‌المللی');
     if (tabs.isEmpty) {
-      return Scaffold(appBar: AppBar(title: title, actions: actions, automaticallyImplyLeading: !shell), body: const Center(child: Text('دسترسی به این بخش ندارید')));
+      return Scaffold(appBar: AppBar(title: title, actions: <Widget>[...actions, const GuideButton('marketing')], automaticallyImplyLeading: !shell), body: const Center(child: Text('دسترسی به این بخش ندارید')));
     }
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
         appBar: AppBar(
           title: title,
-          actions: actions,
+          actions: <Widget>[...actions, const GuideButton('marketing')],
           automaticallyImplyLeading: !shell,
           bottom: TabBar(isScrollable: tabs.length > 3, tabs: <Widget>[for (final (String, IconData, Widget) t in tabs) Tab(icon: Icon(t.$2), text: t.$1)]),
         ),
@@ -566,7 +567,7 @@ class _MkLeadScreenState extends State<MkLeadScreen> {
   Widget build(BuildContext context) {
     final Map<String, dynamic>? l = _l;
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (l == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('این مشتری پیدا نشد')));
+    if (l == null) return Scaffold(appBar: AppBar(actions: const <Widget>[GuideButton('marketing')]), body: const Center(child: Text('این مشتری پیدا نشد')));
     final ThemeData th = Theme.of(context);
     final String stage = '${l['stage'] ?? 'lead'}';
     final bool canEdit = MkStore.I.canEntry;
@@ -579,6 +580,7 @@ class _MkLeadScreenState extends State<MkLeadScreen> {
             IconButton(tooltip: 'سپردن به بازاریاب دیگر', icon: const Icon(Icons.swap_horiz), onPressed: () => _go(MkAssignScreen(leadUid: widget.uid, current: l))),
           if (canEdit) IconButton(tooltip: 'ویرایش', icon: const Icon(Icons.edit_outlined), onPressed: () => _go(MkLeadFormScreen(uid: widget.uid))),
           if (MkStore.I.isManager) IconButton(tooltip: 'حذف مشتری', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(l)), // v96
+          const GuideButton('marketing'),
         ],
       ),
       floatingActionButton: canEdit
@@ -890,7 +892,7 @@ class _MkLeadFormScreenState extends State<MkLeadFormScreen> {
   Widget build(BuildContext context) {
     if (!_loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     return Scaffold(
-      appBar: AppBar(title: Text(widget.uid == null ? 'مشتری تازه' : 'ویرایش مشتری')),
+      appBar: AppBar(title: Text(widget.uid == null ? 'مشتری تازه' : 'ویرایش مشتری'), actions: const <Widget>[GuideButton('marketing')]),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -1079,7 +1081,7 @@ class _MkSaleFormScreenState extends State<MkSaleFormScreen> {
   Widget build(BuildContext context) {
     final bool mgr = MkStore.I.isManager;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.sale == null ? 'ثبت فروش' : 'ویرایش فروش')),
+      appBar: AppBar(title: Text(widget.sale == null ? 'ثبت فروش' : 'ویرایش فروش'), actions: const <Widget>[GuideButton('marketing')]),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
@@ -1375,7 +1377,7 @@ class _MkPendingSalesScreenState extends State<MkPendingSalesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('فروش‌های منتظر تأیید')),
+      appBar: AppBar(title: const Text('فروش‌های منتظر تأیید'), actions: const <Widget>[GuideButton('marketing')]),
       body: FutureBuilder<(List<Map<String, dynamic>>, Map<String, String>)>(
         future: () async {
           final List<Map<String, dynamic>> s = await MkStore.I.sales(status: 'pending');
@@ -1501,7 +1503,7 @@ class _MkTargetsScreenState extends State<MkTargetsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('هدف ماهانهٔ بازاریاب‌ها')),
+      appBar: AppBar(title: const Text('هدف ماهانهٔ بازاریاب‌ها'), actions: const <Widget>[GuideButton('marketing')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(12), children: <Widget>[
@@ -1607,7 +1609,7 @@ class _MkSettingsScreenState extends State<MkSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('امتیازدهی و تنظیمات')),
+      appBar: AppBar(title: const Text('امتیازدهی و تنظیمات'), actions: const <Widget>[GuideButton('marketing')]),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : Center(
@@ -1701,7 +1703,7 @@ class _MkAssignScreenState extends State<MkAssignScreen> {
   Widget build(BuildContext context) {
     final int cur = ((widget.current['owner_staff_id'] as num?) ?? -1).toInt();
     return Scaffold(
-      appBar: AppBar(title: Text('سپردن «${widget.current['name']}»')),
+      appBar: AppBar(title: Text('سپردن «${widget.current['name']}»'), actions: const <Widget>[GuideButton('marketing')]),
       body: _staff == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(children: <Widget>[

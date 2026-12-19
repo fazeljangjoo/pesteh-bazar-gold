@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -219,6 +220,7 @@ class _MenuEditScreenState extends State<MenuEditScreen> {
           const SizedBox(width: 4),
           FilledButton(onPressed: _save, child: const Text('ذخیره')),
           const SizedBox(width: 8),
+          const GuideButton('menu_layout'), // v127: راهنما
         ],
       ),
       body: Center(

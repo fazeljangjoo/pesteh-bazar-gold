@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'fmt.dart' show Fmt;
 
 import 'db.dart';
@@ -66,6 +67,7 @@ class _SalesScreenState extends State<SalesScreen> {
                   )
                 : const SizedBox.shrink(),
           ),
+          const GuideButton('sales'),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

@@ -1,6 +1,7 @@
 // v92 — «شناسنامهٔ پرداخت/وصول»: فهرست، فرم ثبت (تخصیص FIFO/دستی + مراحل مستقیم/صرافی به هر ارز)، شناسنامه (خط زمانی مراحل) و چاپ.
 // داده: موجودیت `settlements` (EntityStore ⇒ ذخیرهٔ محلی + صف همگام‌سازی). محاسبه: settle_calc.dart (همان الگوریتم سرور).
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'db.dart';
 import 'doc_schedule_ui.dart' show openDocSchedule; // v98
@@ -330,7 +331,7 @@ class PartySettlementsCard extends StatelessWidget {
                           MaterialPageRoute<void>(
                               builder: (_) => Scaffold(
                                   appBar:
-                                      AppBar(title: Text('شناسنامه‌های $me')),
+                                      AppBar(title: Text('شناسنامه‌های $me'), actions: const <Widget>[GuideButton('settle')]),
                                   body: SettlementsTab(party: me)))),
                       child:
                           Text('همهٔ ${faNum(trails.length, dec: 0)} شناسنامه'),
@@ -1283,7 +1284,7 @@ class _SettlementFormScreenState extends State<SettlementFormScreen>
               ? 'ویرایش شناسنامهٔ ${widget.existing!.refNo}'
               : (_dir == 'recv'
                   ? 'وصول (شناسنامهٔ تازه)'
-                  : 'پرداخت (شناسنامهٔ تازه)'))),
+                  : 'پرداخت (شناسنامهٔ تازه)')), actions: const <Widget>[GuideButton('settle')]),
       body: !ready
           ? const Center(child: CircularProgressIndicator())
           : stlWide(ListView(
@@ -1430,17 +1431,17 @@ class SettlementTrailScreen extends StatelessWidget {
             AsyncSnapshot<(StlState, Map<String, String>)> snap) {
           if (snap.hasError)
             return Scaffold(
-                appBar: AppBar(),
+                appBar: AppBar(actions: const <Widget>[GuideButton('settle')]),
                 body: Center(child: Text('خطا: ${snap.error}')));
           if (!snap.hasData)
             return Scaffold(
-                appBar: AppBar(),
+                appBar: AppBar(actions: const <Widget>[GuideButton('settle')]),
                 body: const Center(child: CircularProgressIndicator()));
           final (StlState st, Map<String, String> accounts) = snap.data!;
           final Trail? t = stlTrail(st, uid);
           if (t == null)
             return Scaffold(
-                appBar: AppBar(),
+                appBar: AppBar(actions: const <Widget>[GuideButton('settle')]),
                 body: const Center(
                     child: Text('این شناسنامه پیدا نشد (شاید حذف شده باشد).')));
           return Scaffold(
@@ -1472,6 +1473,7 @@ class SettlementTrailScreen extends StatelessWidget {
                     PopupMenuItem<String>(value: 'delete', child: Text('حذف')),
                   ],
                 ),
+                const GuideButton('settle'),
               ],
             ),
             body: stlWide(ListView(

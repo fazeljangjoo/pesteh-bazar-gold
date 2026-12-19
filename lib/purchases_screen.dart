@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'fmt.dart' show Fmt;
 
 import 'db.dart';
@@ -241,6 +242,7 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
             icon: const Icon(Icons.edit_note),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DraftsScreen(docType: 'purchase'))),
           ),
+          const GuideButton('purchases'),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'utils.dart';
 import 'warehouse_ui.dart' show StockApi, StockApiException;
@@ -59,7 +60,7 @@ class _MarginScreenState extends State<MarginScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('حاشیه سود ناخالص', style: TextStyle(fontSize: 16)),
-          actions: <Widget>[IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh))],
+          actions: <Widget>[IconButton(tooltip: 'تازه‌سازی', onPressed: _load, icon: const Icon(Icons.refresh)), const GuideButton('margin')],
         ),
         body: Column(children: <Widget>[
           Padding(
@@ -232,7 +233,7 @@ class _StatementMapScreenState extends State<StatementMapScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('نگاشت حساب به سطرهای صورت‌ها', style: TextStyle(fontSize: 16)),
-          actions: <Widget>[IconButton(tooltip: 'ذخیره', onPressed: _loading || _saving ? null : _save, icon: const Icon(Icons.save_outlined))],
+          actions: <Widget>[IconButton(tooltip: 'ذخیره', onPressed: _loading || _saving ? null : _save, icon: const Icon(Icons.save_outlined)), const GuideButton('statements')],
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())

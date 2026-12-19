@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'audit_text.dart';
@@ -462,6 +463,7 @@ class _AuditLogScreenState extends State<AuditLogScreen> {
           onPressed: _exporting ? null : _export,
         ), // S6.T3
         IconButton(icon: const Icon(Icons.verified_user_outlined), tooltip: 'بررسی صحت زنجیرهٔ ممیزی', onPressed: _verifyChain), // S31.T31.5b
+        const GuideButton('audit'), // v127: راهنما
       ]),
       body: Column(
         children: <Widget>[

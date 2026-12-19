@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 
 import 'db.dart';
 import 'entity_store.dart';
@@ -208,7 +209,7 @@ class _PaymentBatchesScreenState extends State<PaymentBatchesScreen> {
     return Scaffold(
       appBar: AppBar(
           title: Text(widget.exchanger == null ? 'فهرست پرداخت صراف' : 'فهرست پرداخت — ${widget.exchanger}'),
-          actions: <Widget>[paymentBatchHelpButton(context)]),
+          actions: <Widget>[paymentBatchHelpButton(context), const GuideButton('payment_batches')]),
       floatingActionButton: _visible && _canPay
           ? FloatingActionButton.extended(onPressed: () => _open(null), icon: const Icon(Icons.add), label: const Text('فهرست تازه'))
           : null,
@@ -392,7 +393,7 @@ class _PaymentBatchEditScreenState extends State<PaymentBatchEditScreen> {
       tot['${l['pay_ccy']}'] = (tot['${l['pay_ccy']}'] ?? 0) + _d(l['pay_amount']);
     }
     return Scaffold(
-      appBar: AppBar(title: Text(widget.batch == null ? 'فهرست پرداخت تازه' : 'ویرایش فهرست'), actions: <Widget>[paymentBatchHelpButton(context)]),
+      appBar: AppBar(title: Text(widget.batch == null ? 'فهرست پرداخت تازه' : 'ویرایش فهرست'), actions: <Widget>[paymentBatchHelpButton(context), const GuideButton('payment_batches')]),
       floatingActionButton: FloatingActionButton.extended(onPressed: () => _editLine(), icon: const Icon(Icons.add), label: const Text('ردیف')),
       body: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 96), children: <Widget>[
         TextField(controller: _title, decoration: const InputDecoration(labelText: 'عنوان (اختیاری)', border: OutlineInputBorder())),
@@ -571,7 +572,7 @@ class _LineEditScreenState extends State<_LineEditScreen> {
   Widget build(BuildContext context) {
     final double? auto = _autoDebt;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.line == null ? 'ردیف تازه' : 'ویرایش ردیف'), actions: <Widget>[paymentBatchHelpButton(context)]),
+      appBar: AppBar(title: Text(widget.line == null ? 'ردیف تازه' : 'ویرایش ردیف'), actions: <Widget>[paymentBatchHelpButton(context), const GuideButton('payment_batches')]),
       body: ListView(padding: const EdgeInsets.all(12), children: <Widget>[
         Autocomplete<String>(
           initialValue: TextEditingValue(text: _party.text),
@@ -1052,8 +1053,8 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
-    if (_b == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('فهرست پیدا نشد')));
+    if (_loading) return Scaffold(appBar: AppBar(actions: const <Widget>[GuideButton('payment_batches')]), body: const Center(child: CircularProgressIndicator()));
+    if (_b == null) return Scaffold(appBar: AppBar(actions: const <Widget>[GuideButton('payment_batches')]), body: const Center(child: Text('فهرست پیدا نشد')));
     return Scaffold(
       appBar: AppBar(title: Text('${(_b!['title'] ?? '') == '' ? 'فهرست' : _b!['title']} — ${_jd(_b!['date'])}'), actions: <Widget>[
         paymentBatchHelpButton(context), // v113
@@ -1070,6 +1071,7 @@ class _PaymentBatchDetailScreenState extends State<PaymentBatchDetailScreen> {
             if (_canPay && !_hasExec) const PopupMenuItem<String>(value: 'delete', child: Text('حذف فهرست')),
           ],
         ),
+        const GuideButton('payment_batches'),
       ]),
       body: AbsorbPointer(
         absorbing: _busy,

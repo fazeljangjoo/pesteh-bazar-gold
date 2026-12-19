@@ -610,6 +610,7 @@ class _IntakeFormScreenState extends State<IntakeFormScreen> {
       child: FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: FormPage(
+          guideId: 'intake', // v127: راهنما
           title: title,
           actions: _readOnly
               ? const <Widget>[]

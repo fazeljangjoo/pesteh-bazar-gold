@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'package:sqflite/sqflite.dart' show Database;
 
 import 'db.dart';
@@ -218,7 +219,7 @@ class _DraftsScreenState extends State<DraftsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.docType == 'sale' ? 'پیش‌نویس‌های فروش' : 'پیش‌نویس‌های خرید')),
+      appBar: AppBar(title: Text(widget.docType == 'sale' ? 'پیش‌نویس‌های فروش' : 'پیش‌نویس‌های خرید'), actions: const <Widget>[GuideButton('drafts')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _rows.isEmpty

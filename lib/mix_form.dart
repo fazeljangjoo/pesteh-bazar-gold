@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'broker_cost_calc.dart' show BrokerCost; // v123: بهای تمام‌شدهٔ هر کیلو ورودی مثل سرور
 import 'db.dart';
 import 'fmt.dart' show Fmt; // v123
+import 'guide.dart'; // v127: راهنما
 import 'entity_store.dart' show EntityStore; // v94: کوت در جریان همگام
 import 'license_service.dart';
 import 'lot_search_picker.dart'; // v103: انتخاب لات با جست‌وجو
@@ -878,7 +879,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
   Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final String title = _isEdit ? 'ویرایش کوت‌ریزی' : (_sep ? 'جداکردن / غربال' : 'کوت‌ریزی'); // v96
-    if (_lots.isEmpty) return Scaffold(appBar: AppBar(title: Text(title)), body: const Center(child: Text('انبار خالی است')));
+    if (_lots.isEmpty) return Scaffold(appBar: AppBar(title: Text(title), actions: <Widget>[GuideButton(_sep ? 'separation' : 'mix')]), body: const Center(child: Text('انبار خالی است')));
     return Scaffold(
       appBar: AppBar(title: Text(title), actions: [
         if (!_isEdit)
@@ -887,6 +888,7 @@ class _MixFormState extends State<MixForm> with EditGuard<MixForm> {
             onPressed: _openProcesses,
             icon: Badge(isLabelVisible: _procCount > 0, label: Text(faNum(_procCount, dec: 0)), child: const Icon(Icons.pending_actions)),
           ),
+        GuideButton(_sep ? 'separation' : 'mix'), // v127: راهنما
       ]),
       body: Form(
         key: _form,

@@ -5,6 +5,7 @@ import 'catalog_manage_ui.dart' show CatalogManageScreen; // v83
 import 'charts.dart';
 import 'code_kind.dart';
 import 'feed_ui.dart' show FeedStockScreen;
+import 'guide.dart';
 import 'perms.dart' show StaffPerms;
 import 'db.dart';
 import 'live_query.dart';
@@ -298,6 +299,7 @@ class _InventoryScreenState extends State<InventoryScreen> with SingleTickerProv
             icon: const Icon(Icons.assessment_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const StockReportsScreen())),
           ),
+          const GuideButton('inventory'), // v127: راهنما
         ],
         // بدون مجوز stock.view زیرتب «کارتکس» نشان داده نمی‌شود
         bottom: _canCartex ? TabBar(controller: _subTabs, tabs: const [Tab(text: 'موجودی انبار'), Tab(text: 'کارتکس')]) : null,

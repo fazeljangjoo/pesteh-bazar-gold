@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'backup_screen.dart';
 import 'cheque_ui.dart';
 import 'fx_reval_ui.dart' show FxRevalPerms, FxRevalScreen; // FXREVAL step 13
+import 'guide.dart';
 import 'stock_count_ui.dart';
 import 'utils.dart';
 import 'vouchers_ui.dart';
@@ -168,7 +169,7 @@ class _FyWizardScreenState extends State<FyWizardScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('ویزارد پایان سال', style: TextStyle(fontSize: 16)), actions: <Widget>[IconButton(tooltip: 'بازبینی', onPressed: _busy ? null : () => _load(), icon: const Icon(Icons.refresh))]),
+        appBar: AppBar(title: const Text('ویزارد پایان سال', style: TextStyle(fontSize: 16)), actions: <Widget>[IconButton(tooltip: 'بازبینی', onPressed: _busy ? null : () => _load(), icon: const Icon(Icons.refresh)), const GuideButton('fy_wizard')]),
         body: Column(children: <Widget>[
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) Padding(padding: const EdgeInsets.all(10), child: Text(_error!, style: const TextStyle(color: Colors.red))),

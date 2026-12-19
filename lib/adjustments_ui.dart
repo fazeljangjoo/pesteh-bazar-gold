@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'fmt.dart' show Fmt;
 import 'ledger_labels.dart';
@@ -674,7 +675,7 @@ class _AdjustmentsScreenState extends State<AdjustmentsScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('سندهای تعدیلی پایان دوره', style: TextStyle(fontSize: 16)),
-          actions: <Widget>[IconButton(tooltip: 'تازه‌سازی', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh))],
+          actions: <Widget>[IconButton(tooltip: 'تازه‌سازی', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)), const GuideButton('adjustments')],
         ),
         body: Column(children: <Widget>[
           if (_busy) const LinearProgressIndicator(),

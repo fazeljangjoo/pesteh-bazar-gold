@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'perms.dart';
 import 'reports_excel.dart';
@@ -113,7 +114,7 @@ class WorkshopReportsScreen extends StatelessWidget {
     ];
     if (tabs.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: const Text('گزارش‌های کارگاه'), automaticallyImplyLeading: !embedded),
+        appBar: AppBar(title: const Text('گزارش‌های کارگاه'), automaticallyImplyLeading: !embedded, actions: const <Widget>[GuideButton('workshop_owner_reports')]),
         body: const Center(child: Text('دسترسی به این گزارش‌ها ندارید')),
       );
     }
@@ -123,6 +124,7 @@ class WorkshopReportsScreen extends StatelessWidget {
         appBar: AppBar(
           title: const Text('گزارش‌های کارگاه'),
           automaticallyImplyLeading: !embedded,
+          actions: const <Widget>[GuideButton('workshop_owner_reports')],
           bottom: TabBar(tabs: tabs, isScrollable: true),
         ),
         body: TabBarView(children: views),

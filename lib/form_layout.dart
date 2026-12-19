@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 
+import 'guide.dart' show GuideButton; // v127
 import 'widgets.dart' show sectionTitle;
 
 /// مرحلهٔ ۶: زیربنای فرم‌های فشرده و چندستونه (فقط ویندوز و عرض ≥ ۷۲۰).
@@ -22,12 +23,16 @@ class FormPage extends StatelessWidget {
     required this.children,
     this.actions = const <Widget>[],
     this.formKey,
+    this.guideId, // v127: راهنما
   });
 
   final String title;
   final List<Widget> children;
   final List<Widget> actions;
   final GlobalKey<FormState>? formKey;
+
+  /// v127: شناسهٔ راهنمای این فرم (دکمهٔ ؟ در نوار بالا)
+  final String? guideId;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +51,7 @@ class FormPage extends StatelessWidget {
           : content,
     );
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: <Widget>[if (guideId != null) GuideButton(guideId!)]),
       body: scroll,
       bottomNavigationBar: wide && actions.isNotEmpty
           ? Material(

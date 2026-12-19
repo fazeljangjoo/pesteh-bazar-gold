@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'fx_local.dart';
+import 'guide.dart';
 import 'utils.dart';
 import 'warehouse_ui.dart'; // StockApi و StockApiException (کانال ارتباط مشترک با سرور)
 import 'widgets.dart';
@@ -117,7 +118,7 @@ class _FxCurrenciesScreenState extends State<FxCurrenciesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('ارزها')),
+      appBar: AppBar(title: const Text('ارزها'), actions: const <Widget>[GuideButton('fx_currencies')]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _offline ? null : () => _edit(),
         icon: const Icon(Icons.add),

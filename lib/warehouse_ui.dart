@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'guide.dart'; // v127: راهنما
 
 import 'db.dart';
 import 'entity_store.dart';
@@ -566,7 +567,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
       ],
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('انتقال بین انبارها')),
+      appBar: AppBar(title: const Text('انتقال بین انبارها'), actions: const <Widget>[GuideButton('stock_transfer')]),
       body: wide ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1180), child: list)) : list,
     );
   }

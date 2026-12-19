@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'fx_local.dart';
+import 'guide.dart';
 import 'utils.dart';
 import 'warehouse_ui.dart'; // StockApi و StockApiException
 import 'widgets.dart';
@@ -143,7 +144,7 @@ class _FxRatesScreenState extends State<FxRatesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('نرخ روزانه ارز')),
+      appBar: AppBar(title: const Text('نرخ روزانه ارز'), actions: const <Widget>[GuideButton('fx_rates')]),
       floatingActionButton: (_ccy == null || _offline)
           ? null
           : FloatingActionButton.extended(

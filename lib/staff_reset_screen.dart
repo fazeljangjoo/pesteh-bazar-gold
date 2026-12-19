@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'package:flutter/material.dart';
 
 import 'license_service.dart';
@@ -68,7 +69,7 @@ class _StaffResetScreenState extends State<StaffResetScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('بازیابی رمز کارمند')),
+      appBar: AppBar(title: const Text('بازیابی رمز کارمند'), actions: const <Widget>[GuideButton('staff_reset')]),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),

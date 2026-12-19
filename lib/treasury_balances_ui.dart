@@ -1,6 +1,7 @@
 // S28.T28.1 — موجودی صندوق‌ها و حساب‌های بانکی به تفکیک ارز (فقط‌خواندنی، آنلاین).
 // منبع: اکشن سرور treasury.balances (طلایی، دسترسی accounting.view).
 import 'package:flutter/material.dart';
+import 'guide.dart';
 import 'fmt.dart' show Fmt;
 
 import 'fx_local.dart';
@@ -68,6 +69,7 @@ class _TreasuryBalancesScreenState extends State<TreasuryBalancesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('موجودی صندوق و بانک'), actions: <Widget>[
         IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
+        const GuideButton('treasury'),
       ]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

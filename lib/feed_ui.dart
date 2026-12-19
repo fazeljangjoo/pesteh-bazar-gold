@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'edit_guard_ui.dart'; // فاز ۳: ویرایش امن
 import 'perms.dart';
@@ -167,7 +168,7 @@ class _FeedStockScreenState extends State<FeedStockScreen> {
       appBar: AppBar(
         title: const Text('موجودی پستهٔ خرجی'),
         automaticallyImplyLeading: !widget.embedded,
-        actions: <Widget>[IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load)],
+        actions: <Widget>[IconButton(tooltip: 'به‌روزرسانی', icon: const Icon(Icons.refresh), onPressed: _load), const GuideButton('feed_stock')],
       ),
       floatingActionButton: _canManage ? FloatingActionButton.extended(onPressed: _addAdjust, icon: const Icon(Icons.tune), label: const Text('تعدیل دستی')) : null,
       body: ListView(

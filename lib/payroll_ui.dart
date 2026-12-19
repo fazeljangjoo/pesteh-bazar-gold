@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'guide.dart'; // v127: راهنما
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'entity_store.dart' show EntityStore;
@@ -151,7 +152,7 @@ class _PayrollHomeState extends State<PayrollHomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('حقوق و دستمزد'),
-        actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+        actions: <Widget>[IconButton(onPressed: _load, icon: const Icon(Icons.refresh)), const GuideButton('payroll')],
       ),
       floatingActionButton: manage
           ? FloatingActionButton.extended(
@@ -398,7 +399,7 @@ class _PayrollEmployeesState extends State<PayrollEmployeesScreen> {
   Widget build(BuildContext context) {
     final bool manage = _can('payroll.manage');
     return Scaffold(
-      appBar: AppBar(title: const Text('کارمندان')),
+      appBar: AppBar(title: const Text('کارمندان'), actions: const <Widget>[GuideButton('payroll')]),
       floatingActionButton:
           manage ? FloatingActionButton(onPressed: () => _edit(null), child: const Icon(Icons.person_add_alt)) : null,
       body: _loading
@@ -542,7 +543,7 @@ class _PayItemsState extends State<PayItemsScreen> {
   Widget build(BuildContext context) {
     final bool manage = _can('payroll.manage');
     return Scaffold(
-      appBar: AppBar(title: const Text('اقلام حقوقی')),
+      appBar: AppBar(title: const Text('اقلام حقوقی'), actions: const <Widget>[GuideButton('payroll')]),
       floatingActionButton: manage ? FloatingActionButton(onPressed: () => _edit(null), child: const Icon(Icons.add)) : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -720,7 +721,7 @@ class _PayrollWizardState extends State<PayrollWizardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('دورهٔ جدید حقوق')),
+      appBar: AppBar(title: const Text('دورهٔ جدید حقوق'), actions: const <Widget>[GuideButton('payroll')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Stepper(
@@ -962,6 +963,7 @@ class _PayrollRunState extends State<PayrollRunScreen> {
                   context, MaterialPageRoute<void>(builder: (_) => PayLinesScreen(runId: widget.runId))),
             ),
           if (editable && manage) IconButton(onPressed: _delete, icon: const Icon(Icons.delete_outline)),
+          const GuideButton('payroll'),
         ],
       ),
       body: _loading
@@ -1140,7 +1142,7 @@ class _PayLinesState extends State<PayLinesScreen> {
     final bool manage = _can('payroll.manage');
     final String runCcy = '${d?['ccy'] ?? ''}';
     return Scaffold(
-      appBar: AppBar(title: const Text('برنامهٔ پرداخت حقوق')),
+      appBar: AppBar(title: const Text('برنامهٔ پرداخت حقوق'), actions: const <Widget>[GuideButton('payroll')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : d == null
@@ -1216,7 +1218,7 @@ class _PayrollUnpaidState extends State<PayrollUnpaidScreen> {
   Widget build(BuildContext context) {
     final Map<String, dynamic>? d = _data;
     return Scaffold(
-      appBar: AppBar(title: const Text('پرداخت‌های حقوق باز')),
+      appBar: AppBar(title: const Text('پرداخت‌های حقوق باز'), actions: const <Widget>[GuideButton('payroll')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : d == null

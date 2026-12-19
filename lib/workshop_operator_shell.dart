@@ -10,6 +10,7 @@ import 'reports_ui.dart' show WorkshopReportsScreen;
 import 'widgets.dart' show confirm;
 import 'workshop_flow_ui.dart' show WorkshopOpenFormScreen, WorkshopOpsScreen; // فاز ۲: کارگاه مرحله‌ای
 import 'workshop_ui.dart';
+import 'guide.dart'; // v127: راهنما
 
 /// کارگاه ۳-ب: پوستهٔ «اپراتور کارگاه». فقط: فرم خط شکست · فهرست خودش · فرم عملیات داخلی · موجودی پستهٔ خرجی (فقط‌مشاهده، ۵-ب) · گزارش‌های کارگاه (کارتکس/مقایسه، ۶-۳) · خروج.
 /// هیچ قیمت/بها/موجودی مالی/تب دیگری دیده نمی‌شود (`StaffPerms.isWorkshopOperatorOnly`).
@@ -127,7 +128,7 @@ class _InternalOpLauncher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('عملیات کارگاه داخلی'), automaticallyImplyLeading: false),
+      appBar: AppBar(title: const Text('عملیات کارگاه داخلی'), automaticallyImplyLeading: false, actions: const <Widget>[GuideButton('workshop_operator')]),
       body: Directionality(
         textDirection: TextDirection.rtl,
         child: Center(

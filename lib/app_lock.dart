@@ -1,3 +1,4 @@
+import 'guide.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -304,7 +305,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
   Widget build(BuildContext context) {
     final on = AppLock.I.enabled;
     return Scaffold(
-      appBar: AppBar(title: const Text('قفل برنامه')),
+      appBar: AppBar(title: const Text('قفل برنامه'), actions: const <Widget>[GuideButton('app_lock')]),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

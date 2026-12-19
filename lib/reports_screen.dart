@@ -1,5 +1,6 @@
 import 'broker_ui.dart' show BrokerProfitCard;
 import 'package:flutter/material.dart';
+import 'guide.dart';
 
 import 'charts.dart';
 import 'db.dart';
@@ -218,7 +219,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     if (!StaffPerms.I.can('profit.view')) {
       // T02.2: کارکنی که مجوز سود ندارد اصلاً رقم سود را نمی‌بیند
       return Scaffold(
-        appBar: AppBar(title: const Text('گزارش سود و زیان')),
+        appBar: AppBar(title: const Text('گزارش سود و زیان'), actions: const <Widget>[GuideButton('profit_report')]),
         body: const Center(child: Text('دسترسی مشاهدهٔ سود و زیان را ندارید')),
       );
     }
@@ -236,6 +237,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     if (mounted) setState(() {});
                   },
           ),
+          const GuideButton('profit_report'),
         ],
       ),
       body: !_lockChecked
