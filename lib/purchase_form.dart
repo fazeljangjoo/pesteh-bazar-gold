@@ -31,6 +31,7 @@ import 'utils.dart';
 import 'voucher_preview_ui.dart' show confirmVoucherPreview;
 import 'doc_summary_ui.dart' show confirmDocSummary; // S35.T35.13
 import 'warehouse_ui.dart';
+import 'doc_checklist_ui.dart' show DocChecklistController, DocChecklistPanel; // v129
 import 'doc_actions_ui.dart' show LockedFormBanner, LockedFields, PurchaseDocActions, canUnlockPurchase; // v91 p3
 import 'widgets.dart';
 
@@ -53,6 +54,7 @@ class _CustomSpecRow {
 
 class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm> {
   final _form = GlobalKey<FormState>();
+  late final DocChecklistController _dcl = DocChecklistController(isSale: false, localId: widget.existing?['id'] as int?); // v129
 
   List<Map<String, dynamic>> _categories = [];
   int? _categoryId;
@@ -79,9 +81,9 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
   List<Widget> _vo(List<Widget> children) {
     if (!_viewOnly && !_fxDoc) return children;
     return <Widget>[
-      if (_viewOnly) LockedFormBanner(canEdit: canUnlockPurchase(StaffPerms.I.can), onEdit: () => setState(() => _viewOnly = false)),
+      if (_viewOnly) LockedFormBanner(canEdit: canUnlockPurchase(StaffPerms.I.can), onEdit: () { setState(() => _viewOnly = false); _dcl.load(); }),
       if (_fxDoc) Card(child: Padding(padding: const EdgeInsets.all(12), child: Text('سند ارزی (${widget.existing!['ccy']}): ارز و نرخ ثبت‌شده ثابت می‌ماند؛ فی را به واحد پول برنامه ویرایش کنید (فی ارزی با همان نرخ حساب می‌شود). برای تغییر نرخ «سند تعدیل نرخ» ثبت کنید.'))),
-      for (final Widget w in children) LockedFields(locked: _viewOnly, child: w),
+      for (final Widget w in children) w is DocChecklistPanel ? w : LockedFields(locked: _viewOnly, child: w), // چک‌لیست در حالت قفل هم باز و بسته می‌شود
       if (_viewOnly) PurchaseDocActions(doc: widget.existing!, onDeleted: () { if (mounted) Navigator.pop(context); }),
     ];
   }
@@ -229,6 +231,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     _ticket.dispose();
     _plate.dispose();
     _driver.dispose();
+    _dcl.dispose();
     super.dispose();
   }
 
@@ -242,6 +245,8 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     _loadWeighSettings();
     final e = widget.existing ?? widget.draft; // v87: پیش‌نویس هم مثل ویرایش فیلدها را پر می‌کند
     _draftId = widget.draftId;
+    _dcl.restore(widget.draft?['checklist']);
+    _dcl.load();
     _fxc.effectivePriceCcy = () => _fxPerKg; // v91: روش خرید ارزی
     _pp.gramSource = () => parseNum(_gram.text); // v85: گرم پستهٔ اصلی در «فی پایه ۵۰ گرم» / «خرید گرمی»
     _pp.init().then((_) { // v84: تعریف درصدها و گرم مرجع ⇒ ردیف‌های ذخیره‌شده؛ مشخصه‌های درصدی از «مشخصات دلخواه» بیرون می‌روند
@@ -553,10 +558,11 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
         'transport_cost': MoneyField.stored(_transportCost),
         ..._broker.snapshot(), // v110
         'date': _dateIso,
+        if (_dcl.dirty.isNotEmpty) 'checklist': <String, String>{..._dcl.dirty},
       };
 
   bool get _hasInput =>
-      (MoneyField.stored(_price) ?? 0) > 0 || (parseNum(_total.text) ?? 0) > 0 || _seller.text.trim().isNotEmpty || _gram.text.trim().isNotEmpty || _note.text.trim().isNotEmpty;
+      (MoneyField.stored(_price) ?? 0) > 0 || (parseNum(_total.text) ?? 0) > 0 || _seller.text.trim().isNotEmpty || _gram.text.trim().isNotEmpty || _note.text.trim().isNotEmpty || _dcl.dirty.isNotEmpty;
 
   String get _draftTitle => '${_seller.text.trim().isEmpty ? '' : '${_seller.text.trim()} — '}${_suggestTypeName.isEmpty ? 'خرید' : _suggestTypeName} — ${faNum(_net)} کیلو';
 
@@ -568,6 +574,12 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
     Navigator.pop(context);
   }
 
+
+  /// v129: چک‌لیست بعد از ثبت خود خرید ذخیره می‌شود
+  Future<void> _saveChecklist(int id) async {
+    final String? n = await _dcl.save(id);
+    if (n != null && mounted) snack(context, n);
+  }
 
   Future<void> _save({bool draft = false}) async {
     if (_saving) return;
@@ -598,7 +610,10 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
       );
       if (!mounted) return;
       setState(() => _saving = false);
-      if (okLocked) Navigator.pop(context);
+      if (okLocked) {
+        await _saveChecklist(widget.existing!['id'] as int);
+        if (mounted) Navigator.pop(context);
+      }
       return;
     }
 
@@ -740,6 +755,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
       if (!okSum || !mounted) return;
     }
     setState(() => _saving = true);
+    int? docId = widget.existing?['id'] as int?;
     if (_isEdit && !_photoChanged) data.remove('photo');
     data['date'] = _dateIso; // v91: ثبت و ویرایش
     final ok = await saveConfirmed(
@@ -748,11 +764,13 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
         if (_isEdit) {
           await AppDb.I.updatePurchase(widget.existing!['id'] as int, data);
         } else {
-          await AppDb.I.insertPurchase(data);
+          docId = await AppDb.I.insertPurchase(data);
         }
       },
       successMsg: _isEdit ? 'ویرایش خرید با موفقیت ثبت شد' : 'خرید با موفقیت ثبت شد',
     );
+    if (!mounted) return;
+    if (ok && docId != null) await _saveChecklist(docId!);
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
@@ -1054,6 +1072,7 @@ class _PurchaseFormState extends State<PurchaseForm> with EditGuard<PurchaseForm
             ),
           ]),
         ]),
+        DocChecklistPanel(ctl: _dcl, readOnly: _viewOnly), // v129
       ]),
     );
   }

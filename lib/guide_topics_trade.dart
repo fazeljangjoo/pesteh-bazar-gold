@@ -549,6 +549,40 @@ const List<GuideTopic> kGuideTopicsTrade = <GuideTopic>[
     keywords: <String>['صادرات', 'اینکوترمز', 'packing list', 'گواهی مبدأ', 'گمرک', 'HS'],
   ),
   GuideTopic(
+    id: 'doc_checklist',
+    title: 'چک‌لیست خرید و مدارک صادراتی',
+    icon: Icons.checklist_rtl,
+    group: 'خرید، فروش و صندوق',
+    summary: 'همان فرم‌های کاغذی چک‌لیست، داخل فرم خرید و صفحهٔ «اطلاعات صادراتی» فروش (و به‌صورت صفحهٔ جدا). هر واحد (باسکول، انبار، کنترل کیفیت، مالی، بازرگانی، لجستیک) بخش خودش را پر و امضا می‌کند. '
+        'آنچه در فرم خرید یا «اطلاعات صادراتی» ثبت شده خودش می‌آید و دوباره پرسیده نمی‌شود. چک‌لیست فقط اطلاعاتی است و روی انبار و حساب‌ها اثر ندارد.',
+    where: 'فهرست خرید ← لمس یک خرید ← «چک‌لیست خرید»؛ فهرست فروش ← لمس یک فروش ← «چک‌لیست مدارک صادراتی»',
+    access: 'خرید: دیدن خرید (پر کردن: ثبت خرید). صادرات: پلن ارزی و دیدن فروش (پر کردن: ویرایش فروش). بهای ارز فقط با دسترسی قیمت',
+    flow: <FlowNode>[
+      FlowNode('خرید یا فروش', Icons.receipt_long_outlined),
+      FlowNode('پر کردن بخش', Icons.checklist_rtl),
+      FlowNode('امضا', Icons.draw_outlined),
+      FlowNode('ذخیره', Icons.save_outlined),
+    ],
+    mock: <MockPart>[
+      MockPart.appBar('چک‌لیست خرید', actions: <IconData>[Icons.help_outline]),
+      MockPart.fieldRow(<String>['نام فروشنده (از فرم خرید)', 'وزن خالص (از فرم خرید)'], mark: 1),
+      MockPart.chips(<String>['تأیید', 'عدم تأیید'], mark: 2),
+      MockPart.field('مسئول', mark: 3),
+      MockPart.button('ذخیره', icon: Icons.save_outlined, mark: 4),
+    ],
+    steps: <GuideStep>[
+      GuideStep('اطلاعات خودکار', 'خانه‌های خاکستری از خود سند خوانده می‌شود؛ برای تغییر، همان خرید یا فروش را ویرایش کنید.', icon: Icons.auto_awesome_outlined, mark: 1),
+      GuideStep('گزینه‌های بخش', 'تیک مدارک، تأیید یا عدم تأیید و مقدارها را وارد کنید.', icon: Icons.checklist_rtl, mark: 2),
+      GuideStep('مسئول و امضا', 'نام مسئول را بنویسید و «امضا» را بزنید. نام کاربر و تاریخ ثبت می‌شود؛ اگر بعداً چیزی در آن بخش عوض شود امضا باطل می‌شود.', icon: Icons.draw_outlined, mark: 3),
+      GuideStep('ذخیره', 'فقط تغییرهای شما فرستاده می‌شود و کار واحدهای دیگر پاک نمی‌شود.', icon: Icons.save_outlined, mark: 4),
+    ],
+    faq: <GuideFaq>[
+      GuideFaq('بدون اینترنت هم کار می‌کند؟', 'بله؛ تغییرها روی همان دستگاه می‌ماند و دفعهٔ بعد که با اینترنت یک چک‌لیست را باز کنید فرستاده می‌شود.'),
+    ],
+    related: <String>['sale_export', 'sale_form'],
+    keywords: <String>['چک لیست', 'چک‌لیست', 'صادرات', 'مدارک', 'باسکول', 'کنترل کیفیت', 'آفت', 'رطوبت', 'آفلاتوکسین', 'گواهی', 'کانتینر', 'امضا'],
+  ),
+  GuideTopic(
     id: 'pos',
     title: 'صندوق فروش (POS)',
     icon: Icons.point_of_sale,

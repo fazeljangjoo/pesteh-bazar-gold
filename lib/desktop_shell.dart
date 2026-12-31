@@ -254,7 +254,11 @@ class DeskShell extends StatelessWidget {
     required this.content,
     required this.onTab,
     this.onReports,
+    this.onSearch,
   });
+
+  /// Ctrl+K: پنجرهٔ جستجوی منو (حتی وقتی نوار کناری جمع است)
+  final VoidCallback? onSearch;
 
   /// v96: «گزارشات» درست زیر «خانه» (صفحه باز می‌شود؛ تب نیست تا Ctrl+1..4 جابه‌جا نشود). null = بدون دسترسی
   final VoidCallback? onReports;
@@ -296,6 +300,8 @@ class DeskShell extends StatelessWidget {
       const SingleActivator(LogicalKeyboardKey.digit2, control: true): () => onTab(1),
       const SingleActivator(LogicalKeyboardKey.digit3, control: true): () => onTab(2),
       const SingleActivator(LogicalKeyboardKey.digit4, control: true): () => onTab(3),
+      if (onReports != null) const SingleActivator(LogicalKeyboardKey.digit5, control: true): onReports!,
+      if (onSearch != null) const SingleActivator(LogicalKeyboardKey.keyK, control: true): onSearch!,
       const SingleActivator(LogicalKeyboardKey.keyB, control: true): DeskPrefs.toggleCollapsed,
       const SingleActivator(LogicalKeyboardKey.f5): () => _sync(context),
       const SingleActivator(LogicalKeyboardKey.f11): DeskWindow.toggleFullScreen,
@@ -418,7 +424,7 @@ class _Sidebar extends StatelessWidget {
                         icon: Icons.insights_outlined,
                         selectedIcon: Icons.insights,
                         label: 'گزارشات',
-                        hint: '',
+                        hint: 'Ctrl+5',
                         selected: false,
                         collapsed: collapsed,
                         onTap: onReports!,

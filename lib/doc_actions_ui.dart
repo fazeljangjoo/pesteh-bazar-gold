@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'barcode_utils.dart';
 import 'broker_ui.dart';
+import 'doc_checklist_ui.dart'; // v129
 import 'grade_lines_ui.dart' show GradeCostRows;
 import 'vouchers_links.dart';
 import 'correction_ui.dart' show showCorrectionDialog;
@@ -35,6 +36,7 @@ List<String> purchaseActionKeys({required bool isMix, required bool Function(Str
       'weigh_slip',
       'waybill',
       'invoice',
+      if (!isMix && can('purchases.view')) 'checklist', // v129
       if (!isMix && can('purchases.create')) 'broker',
       if (!isMix && can('purchases.return')) 'return',
       if (can('purchases.create')) 'correction',
@@ -48,7 +50,7 @@ List<String> saleActionKeys({required bool Function(String) can, bool isFx = fal
       'weigh_slip',
       'waybill',
       if (can('sales.create')) 'broker',
-      if (isFx && can('sales.view')) 'export',
+      if (isFx && can('sales.view')) ...<String>['export', 'export_checklist'], // v129: چک‌لیست مدارک صادراتی
       if (can('sales.return')) 'return',
       if (can('sales.update')) 'correction',
       if (can('sales.delete')) 'delete',
@@ -140,6 +142,8 @@ class PurchaseDocActions extends StatelessWidget {
           }));
         case 'invoice':
           out.add(_btn(k, Icons.receipt_long_outlined, 'فاکتور خرید', () => InvoiceService.forPurchase(context, p)));
+        case 'checklist': // v129
+          out.add(_btn(k, Icons.checklist_rtl, 'چک‌لیست خرید', () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DocChecklistScreen(isSale: false, doc: p)))));
         case 'broker':
           out.add(_btn(k, Icons.handshake_outlined, 'دلال / کمیسیون', () => openBrokerDialog(context, isSale: false, doc: p)));
         case 'return':
@@ -212,8 +216,10 @@ class SaleDocActions extends StatelessWidget {
               snack(context, 'ابتدا همگام‌سازی شود');
               return;
             }
-            Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SaleExportScreen(saleId: sid)));
+            Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SaleExportScreen(saleId: sid, localId: id)));
           }));
+        case 'export_checklist': // v129
+          out.add(_btn(k, Icons.checklist_rtl, 'چک‌لیست مدارک صادراتی', () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => DocChecklistScreen(isSale: true, doc: sale)))));
         case 'return':
           out.add(_btn(k, Icons.assignment_return_outlined, 'برگشت از فروش', () => openSaleReturn(context, sale)));
         case 'correction':

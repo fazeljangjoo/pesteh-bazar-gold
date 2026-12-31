@@ -6,7 +6,8 @@ import 'perms.dart'; // T02.2
 import 'cost_trace_ui.dart' show CostTraceScreen; // v122
 import 'user_badge.dart'; // v89
 import 'marketing_ui.dart' show MarketingHomeScreen; // v90
-import 'menu_layout.dart'; // v91: پین و پوشهٔ «سایر» در منوی کناری
+import 'menu_layout.dart';
+import 'menu_search.dart'; // v129 // v91: پین و پوشهٔ «سایر» در منوی کناری
 import 'cartex_shell.dart' show CartexShell; // نقش «کارتکس»
 import 'fx_reval_ui.dart'; // FXREVAL step 13 (FxRevalScreen + FxRevalPerms)
 import 'workshop_operator_shell.dart'; // کارگاه ۳-ب
@@ -18,6 +19,7 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -251,20 +253,44 @@ class _HomeShellState extends State<HomeShell> {
     _deskNav.currentState?.popUntil((Route<dynamic> r) => r.isFirst);
   }
 
+  /// v129: بخش‌های اصلی (که در خود منو نیستند) برای نتیجهٔ جستجو
+  List<Widget> _searchTabs(BuildContext context) => <Widget>[
+        for (final int v in StaffPerms.I.allowedTabs)
+          ListTile(
+            leading: _kDest[v].icon,
+            title: Text(_kDest[v].label),
+            subtitle: const Text('بخش اصلی', style: TextStyle(fontSize: 11.5)),
+            onTap: () {
+              if (Platform.isWindows) return _deskTab(v);
+              Navigator.pop(context);
+              activeTab.value = v;
+              setState(() => _i = v);
+            },
+          ),
+        if (Platform.isWindows && StaffPerms.I.can('reports.view'))
+          ListTile(leading: const Icon(Icons.insights_outlined), title: const Text('گزارشات'), onTap: () => _openReports(context)),
+      ];
+
   /// فهرست منو (در سیستم داخل Drawer، در ویندوز داخل منوی کناری ثابت)
-  Widget _menuList(BuildContext context) {
+  Widget _menuList(BuildContext context, {bool autofocus = false}) {
     // v91: چیدمان قابل تنظیم هر کاربر (پین / «سایر»)؛ فهرست پیش‌فرض همان قبلی است و قبلاً با مجوزها فیلتر شده
     MenuLayoutStore.I.ensureLoaded();
     return ValueListenableBuilder<MenuLayout>(
       valueListenable: MenuLayoutStore.I.layout,
       builder: (BuildContext c, MenuLayout l, Widget? _) {
         final List<Widget> items = _menuItems(context);
-        return ListView(
-          padding: EdgeInsets.zero,
-          children: arrangeMenu(context, items, l, onEdit: () {
-            _closeMenu(context);
-            _push(context, MaterialPageRoute<void>(builder: (_) => MenuEditScreen(items: menuEditableItems(items))));
-          }),
+        void open(Widget screen) {
+          _closeMenu(context);
+          _push(context, MaterialPageRoute<void>(builder: (_) => screen));
+        }
+
+        // v129: جستجو بالای منو
+        return SearchableMenu(
+          autofocus: autofocus,
+          items: items,
+          tabs: _searchTabs(context),
+          open: open,
+          menu: () => arrangeMenu(context, items, l, onEdit: () => open(MenuEditScreen(items: menuEditableItems(items)))),
         );
       },
     );
@@ -691,7 +717,7 @@ class _HomeShellState extends State<HomeShell> {
                   feature: 'gold.vouchers',
                   child: ListTile(
                     leading: const Icon(Icons.menu_book_outlined),
-                    title: const Text('صورت‌های مالی و کاربرگ (روش کتاب)'), // v126
+                    title: const Text('صورت‌های مالی و کاربرگ'), // v126
                     onTap: () {
                       _closeMenu(context);
                       _push(context, MaterialPageRoute<void>(builder: (_) => const BookStatementsScreen()));
@@ -928,6 +954,28 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  bool _searchOpen = false;
+
+  /// Ctrl+K (ویندوز): همان منوی قابل جستجو در یک پنجره. داخل Navigator محتوا باز می‌شود،
+  /// پس انتخاب هر گزینه (که صفحه‌ها را تا اول می‌بندد) خود پنجره را هم می‌بندد.
+  Future<void> _openMenuSearch(BuildContext context) async {
+    final BuildContext? host = _deskNav.currentState?.overlay?.context;
+    if (host == null || _searchOpen) return;
+    _searchOpen = true;
+    await showDialog<void>(
+      context: host,
+      useRootNavigator: false,
+      builder: (BuildContext c) => CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(c)},
+        child: Dialog(
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(width: 420, height: 520, child: Material(type: MaterialType.transparency, child: _menuList(context, autofocus: true))),
+        ),
+      ),
+    );
+    _searchOpen = false;
+  }
+
   Widget _buildHome(BuildContext context) {
     if (!Platform.isWindows) return _buildMobile(context);
     return DeskShell(
@@ -935,6 +983,7 @@ class _HomeShellState extends State<HomeShell> {
       menu: _menuList(context),
       onTab: _deskTab,
       onReports: StaffPerms.I.can('reports.view') ? () => _openReports(context) : null, // v96
+      onSearch: () => _openMenuSearch(context),
       content: Navigator(
         key: _deskNav,
         onGenerateRoute: (RouteSettings st) => MaterialPageRoute<void>(

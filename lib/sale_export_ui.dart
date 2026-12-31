@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'guide.dart';
 
+import 'doc_checklist_ui.dart' show DocChecklistController, DocChecklistPanel; // v129
 import 'export_docs_pdf.dart';
 import 'utils.dart';
 import 'widgets.dart' show snack;
@@ -11,7 +12,8 @@ import 'warehouse_ui.dart' show StockApi, StockApiException;
 
 class SaleExportScreen extends StatefulWidget {
   final int saleId;
-  const SaleExportScreen({super.key, required this.saleId});
+  final int? localId; // شناسهٔ فروش روی دستگاه (برای چک‌لیست)
+  const SaleExportScreen({super.key, required this.saleId, this.localId});
 
   @override
   State<SaleExportScreen> createState() => _SaleExportScreenState();
@@ -40,6 +42,7 @@ class _SaleExportScreenState extends State<SaleExportScreen> {
   static const Set<String> _numeric = <String>{'pkg_count', 'gross_kg'};
 
   final Map<String, TextEditingController> _c = <String, TextEditingController>{for (final String k in _textKeys) k: TextEditingController()};
+  late final DocChecklistController _dcl = DocChecklistController(isSale: true, localId: widget.localId ?? widget.saleId);
   List<String> _incoterms = <String>[];
   List<String> _ships = <String>[];
   String? _incoterm;
@@ -52,6 +55,7 @@ class _SaleExportScreenState extends State<SaleExportScreen> {
   void initState() {
     super.initState();
     _load();
+    _dcl.load();
   }
 
   @override
@@ -59,6 +63,7 @@ class _SaleExportScreenState extends State<SaleExportScreen> {
     for (final TextEditingController c in _c.values) {
       c.dispose();
     }
+    _dcl.dispose();
     super.dispose();
   }
 
@@ -103,6 +108,8 @@ class _SaleExportScreenState extends State<SaleExportScreen> {
       'ship_method': _ship ?? '',
       for (final String k in _textKeys) k: _numeric.contains(k) ? _c[k]!.text.trim().replaceAll(RegExp(r'[^0-9.]'), '') : _c[k]!.text.trim(),
     };
+    final String? dclNote = await _dcl.save(); // اول چک‌لیست: بدون اینترنت روی دستگاه می‌ماند
+    if (dclNote != null && mounted) snack(context, dclNote);
     try {
       await StockApi.call('sale_export.save', p);
       if (!mounted) return true;
@@ -158,6 +165,7 @@ class _SaleExportScreenState extends State<SaleExportScreen> {
                       decoration: InputDecoration(labelText: _labels[k], border: const OutlineInputBorder()),
                     ),
                   ),
+                DocChecklistPanel(ctl: _dcl), // v129
                 FilledButton.icon(
                   onPressed: _busy ? null : () async {
                     if (await _save() && mounted) snack(context, 'ذخیره شد');
