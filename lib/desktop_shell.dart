@@ -246,6 +246,30 @@ class _DeskPageTransitions extends PageTransitionsBuilder {
 /// ---------------------------------------------------------------------------
 /// قاب اصلی ویندوز: منوی کناری + محتوا (Navigator داخلی تا منو همیشه دیده شود)
 /// ---------------------------------------------------------------------------
+/// عنوان گزینهٔ منویی که صفحه‌اش الان باز است؛ null = یکی از تب‌های اصلی
+final ValueNotifier<String?> deskSection = ValueNotifier<String?>(null);
+
+/// بخش باز را از روی اولین صفحهٔ بالای تب‌ها دنبال می‌کند (صفحه‌های داخلی‌ترِ همان بخش آن را عوض نمی‌کنند)
+class DeskSectionObserver extends NavigatorObserver {
+  /// لحظهٔ کلیک روی گزینهٔ منو پر می‌شود
+  String? opening;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute<dynamic> && previousRoute != null && previousRoute.isFirst) deskSection.value = opening;
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _left(route, previousRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _left(route, previousRoute);
+
+  void _left(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PageRoute<dynamic> && previousRoute != null && previousRoute.isFirst) deskSection.value = null;
+  }
+}
+
 class DeskShell extends StatelessWidget {
   const DeskShell({
     super.key,
@@ -404,7 +428,9 @@ class _Sidebar extends StatelessWidget {
           _SidebarHeader(collapsed: collapsed),
           ValueListenableBuilder<int>(
             valueListenable: activeTab,
-            builder: (BuildContext context, int cur, Widget? _) => Padding(
+            builder: (BuildContext context, int cur, Widget? _) => ValueListenableBuilder<String?>(
+            valueListenable: deskSection,
+            builder: (BuildContext context, String? section, Widget? _) => Padding(
               padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
               child: Column(
                 children: <Widget>[
@@ -415,7 +441,7 @@ class _Sidebar extends StatelessWidget {
                         selectedIcon: tabs[i].selectedIcon,
                         label: tabs[i].label,
                         hint: 'Ctrl+${i + 1}',
-                        selected: cur == i,
+                        selected: section == null && cur == i,
                         collapsed: collapsed,
                         onTap: () => onTab(i),
                       ),
@@ -425,7 +451,7 @@ class _Sidebar extends StatelessWidget {
                         selectedIcon: Icons.insights,
                         label: 'گزارشات',
                         hint: 'Ctrl+5',
-                        selected: false,
+                        selected: section == 'گزارشات',
                         collapsed: collapsed,
                         onTap: onReports!,
                       ),
@@ -433,6 +459,7 @@ class _Sidebar extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
           const Divider(height: 12),
           if (!collapsed) ...<Widget>[

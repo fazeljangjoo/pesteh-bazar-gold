@@ -133,7 +133,13 @@ class _SearchableMenuState extends State<SearchableMenu> {
           onChanged: (_) => setState(() {}),
         ),
       ),
-      Expanded(child: ListView(key: ValueKey<bool>(on), padding: EdgeInsets.zero, children: on ? _results(context) : widget.menu())),
+      Expanded(
+        child: Material(
+          type: MaterialType.transparency,
+          clipBehavior: Clip.hardEdge,
+          child: ListView(key: ValueKey<bool>(on), padding: EdgeInsets.zero, children: on ? _results(context) : widget.menu()),
+        ),
+      ),
     ]);
   }
 }

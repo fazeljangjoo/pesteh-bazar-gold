@@ -219,6 +219,33 @@ class _HomeShellState extends State<HomeShell> {
   // ---- ویندوز: منوی کناری ثابت + Navigator داخلی (منو همیشه دیده می‌شود) ----
   final GlobalKey<NavigatorState> _deskNav = GlobalKey<NavigatorState>();
 
+  final DeskSectionObserver _sections = DeskSectionObserver();
+
+  /// گزینهٔ منو را طوری می‌سازد که وقتی صفحه‌اش باز است سبز شود
+  Widget _markSection(Widget w, String? current) {
+    if (w is FeatureGate) {
+      return FeatureGate(key: w.key, feature: w.feature, lockedHint: w.lockedHint, child: _markSection(w.child, current));
+    }
+    if (w is! ListTile || w.title is! Text || w.onTap == null) return w;
+    final String? title = (w.title! as Text).data;
+    return ListTile(
+      key: w.key,
+      leading: w.leading,
+      title: w.title,
+      subtitle: w.subtitle,
+      trailing: w.trailing,
+      contentPadding: w.contentPadding,
+      enabled: w.enabled,
+      selected: title != null && title == current,
+      selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+      onTap: () {
+        _sections.opening = title;
+        w.onTap!();
+        _sections.opening = null;
+      },
+    );
+  }
+
   void _closeMenu(BuildContext c) {
     if (Platform.isWindows) {
       _deskNav.currentState?.popUntil((Route<dynamic> r) => r.isFirst);
@@ -244,7 +271,9 @@ class _HomeShellState extends State<HomeShell> {
   /// v96: بخش «گزارشات»
   void _openReports(BuildContext c) {
     _closeMenu(c);
+    _sections.opening = 'گزارشات';
     _push(c, MaterialPageRoute<void>(builder: (_) => const ReportsHubScreen()));
+    _sections.opening = null;
   }
 
   void _deskTab(int v) {
@@ -277,8 +306,10 @@ class _HomeShellState extends State<HomeShell> {
     MenuLayoutStore.I.ensureLoaded();
     return ValueListenableBuilder<MenuLayout>(
       valueListenable: MenuLayoutStore.I.layout,
-      builder: (BuildContext c, MenuLayout l, Widget? _) {
-        final List<Widget> items = _menuItems(context);
+      builder: (BuildContext c, MenuLayout l, Widget? _) => ValueListenableBuilder<String?>(
+        valueListenable: deskSection,
+        builder: (BuildContext c, String? section, Widget? _) {
+        final List<Widget> items = <Widget>[for (final Widget w in _menuItems(context)) _markSection(w, section)];
         void open(Widget screen) {
           _closeMenu(context);
           _push(context, MaterialPageRoute<void>(builder: (_) => screen));
@@ -293,6 +324,7 @@ class _HomeShellState extends State<HomeShell> {
           menu: () => arrangeMenu(context, items, l, onEdit: () => open(MenuEditScreen(items: menuEditableItems(items)))),
         );
       },
+      ),
     );
   }
 
@@ -986,6 +1018,7 @@ class _HomeShellState extends State<HomeShell> {
       onSearch: () => _openMenuSearch(context),
       content: Navigator(
         key: _deskNav,
+        observers: <NavigatorObserver>[_sections],
         onGenerateRoute: (RouteSettings st) => MaterialPageRoute<void>(
           settings: st,
           builder: (_) => ValueListenableBuilder<int>(
